@@ -83,6 +83,21 @@ function serializeHistory(h) {
   };
 }
 
+// What was read from the PDF, and which saved values differ from it (edited by the user).
+function serializeExtraction(po) {
+  const e = po.extraction;
+  const current = { poNumber: po.poNumber, poDate: po.poDate, vendorName: po.vendorName, documentTotalPaise: po.documentTotalPaise };
+  const read = Object.entries(e.fields?.toObject?.() ?? e.fields ?? {}).filter(([, v]) => v !== undefined && v !== null);
+  return {
+    status: e.status,
+    reason: e.reason ?? null,
+    fieldsRead: read.map(([k]) => k),
+    editedFields: read.filter(([k, v]) => current[k] !== v).map(([k]) => k),
+    warnings: e.warnings ?? [],
+    extractedAt: e.extractedAt,
+  };
+}
+
 function totalsOf(lineItems) {
   return {
     lineItemsTotalPaise: lineItems.reduce((s, li) => s + (li.lineTotalPaise || 0), 0),
@@ -161,6 +176,7 @@ async function buildDetail(user, po, { lineItems, history } = {}) {
         }
       : null,
     replacedFileCount: po.replacedFiles?.length ?? 0,
+    extraction: po.extraction?.status ? serializeExtraction(po) : null,
     lineItems: lines.map(serializeLine),
     history: hist.map(serializeHistory),
     checks: runPoChecks(headerOf(po), lines),

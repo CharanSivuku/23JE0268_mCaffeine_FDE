@@ -14,9 +14,14 @@ import {
   moveObject,
 } from './storage.service.js';
 import { runInTransaction } from './transaction.service.js';
+import { extractPoFromPdf } from './extraction/index.js';
+import { ROLES } from '../config/constants.js';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
+// Upload keys: pending/<poId>/<uuid>.pdf (attach to an existing PO) or
+// pending/u/<userId>/<uuid>.pdf (PDF uploaded before the PO exists, for extraction).
 const pendingKeyRe = (poId) => new RegExp(`^pending/${poId}/${UUID}\\.pdf$`);
+const intakeKeyRe = (userId) => new RegExp(`^pending/u/${userId}/${UUID}\\.pdf$`);
 const PDF_MAGIC = Buffer.from('%PDF-');
 
 async function loadPo(id) {
@@ -40,11 +45,7 @@ export async function requestUpload(user, poId, { fileName, contentType, size } 
   const po = await loadPo(poId);
   assertCanModify(po, user, 'attach a PDF to');
 
-  if (contentType !== 'application/pdf') throw badRequest('Only PDF files can be uploaded.');
-  if (!Number.isInteger(size) || size <= 0) throw badRequest('The file is empty.');
-  if (size > config.maxPdfBytes) {
-    throw new HttpError(413, `The file is ${mb(size)}. The limit is ${mb(config.maxPdfBytes)}.`);
-  }
+  checkDeclared(contentType, size);
 
   const key = `pending/${po._id}/${randomUUID()}.pdf`;
   const uploadUrl = await createSignedUploadUrl(key);
@@ -59,36 +60,14 @@ export async function requestUpload(user, poId, { fileName, contentType, size } 
 export async function confirmUpload(user, poId, { key, fileName } = {}) {
   const po = await loadPo(poId);
   assertCanModify(po, user, 'attach a PDF to');
-  if (typeof key !== 'string' || !pendingKeyRe(po._id).test(key)) {
+  if (typeof key !== 'string' || !(pendingKeyRe(po._id).test(key) || intakeKeyRe(user._id).test(key))) {
     throw badRequest('Unknown upload. Please choose the file again.');
   }
 
-  let file;
-  try {
-    file = await downloadObject(key, config.maxPdfBytes);
-  } catch (err) {
-    if (err.storageStatus === 400 || err.storageStatus === 404) {
-      throw badRequest('The upload did not finish. Please choose the file again.');
-    }
-    throw err;
-  }
+  const file = await verifyStoredPdf(key, { userId: user._id, poId: po._id });
+  const extraction = toExtractionRecord(await extractPoFromPdf(file.bytes));
 
-  const reject = async (status, message) => {
-    await deleteObjects([key]);
-    logger.warn('PDF upload rejected', { poId: String(po._id), userId: String(user._id), reason: message });
-    throw new HttpError(status, message);
-  };
-  if (file.tooLarge) await reject(413, `The file is larger than ${mb(config.maxPdfBytes)}.`);
-  if (!file.size) await reject(400, 'The file is empty.');
-  if (!file.bytes.subarray(0, 1024).includes(PDF_MAGIC)) {
-    // Spec allows the header anywhere in the first 1024 bytes; real PDFs start with it.
-    await reject(400, 'This file is not a valid PDF (missing %PDF- signature).');
-  }
-  if (file.contentType && file.contentType !== 'application/pdf') {
-    await reject(400, 'Only PDF files can be uploaded.');
-  }
-
-  const finalKey = key.replace(/^pending\//, 'pos/');
+  const finalKey = `pos/${po._id}/${key.split('/').pop()}`;
   await moveObject(key, finalKey);
 
   const sourceFile = {
@@ -108,7 +87,10 @@ export async function confirmUpload(user, poId, { key, fileName } = {}) {
       const previous = po.sourceFile ? po.sourceFile.toObject() : null;
       const updated = await PurchaseOrder.findOneAndUpdate(
         { _id: po._id, createdBy: user._id, status: { $in: ['DRAFT', 'REJECTED'] } },
-        { $set: { sourceFile }, ...(previous ? { $push: { replacedFiles: previous } } : {}) },
+        {
+          $set: { sourceFile, extraction, extractionMethod: extraction.status === 'unreadable' ? 'manual' : 'text_layer' },
+          ...(previous ? { $push: { replacedFiles: previous } } : {}),
+        },
         { returnDocument: 'after', runValidators: true, session },
       );
       if (!updated) throw conflict('This PO can no longer be changed.');
@@ -137,6 +119,93 @@ export async function confirmUpload(user, poId, { key, fileName } = {}) {
 
   logger.info('PDF attached', { poId: String(po._id), userId: String(user._id), key: finalKey, sizeBytes: file.size });
   return sourceFile;
+}
+
+/**
+ * Downloads an uploaded object and checks the ACTUAL bytes: size cap, %PDF-
+ * signature, stored MIME type. Anything that fails is deleted from storage.
+ */
+async function verifyStoredPdf(key, logContext) {
+  let file;
+  try {
+    file = await downloadObject(key, config.maxPdfBytes);
+  } catch (err) {
+    if (err.storageStatus === 400 || err.storageStatus === 404) {
+      throw badRequest('The upload did not finish. Please choose the file again.');
+    }
+    throw err;
+  }
+  const reject = async (status, message) => {
+    await deleteObjects([key]);
+    logger.warn('PDF upload rejected', { ...logContext, reason: message });
+    throw new HttpError(status, message);
+  };
+  if (file.tooLarge) await reject(413, `The file is larger than ${mb(config.maxPdfBytes)}.`);
+  if (!file.size) await reject(400, 'The file is empty.');
+  // The PDF spec allows the header anywhere in the first 1024 bytes; real PDFs start with it.
+  if (!file.bytes.subarray(0, 1024).includes(PDF_MAGIC)) {
+    await reject(400, 'This file is not a valid PDF (missing %PDF- signature).');
+  }
+  if (file.contentType && file.contentType !== 'application/pdf') {
+    await reject(400, 'Only PDF files can be uploaded.');
+  }
+  return file;
+}
+
+/** The subset of an extraction result stored on the PO. */
+function toExtractionRecord(result) {
+  const f = result.fields;
+  return {
+    status: result.status,
+    reason: result.reason ?? null,
+    fields: {
+      poNumber: f.poNumber?.value,
+      poDate: f.poDate?.value,
+      vendorName: f.vendorName?.value,
+      documentTotalPaise: f.documentTotal?.value,
+    },
+    warnings: result.warnings,
+    extractedAt: new Date(),
+  };
+}
+
+// ---------- PDF-first intake (before the PO exists) ----------
+
+/** Step 1 for a new PO: upload URL under the creator's own intake prefix. */
+export async function requestIntakeUpload(user, { fileName, contentType, size } = {}) {
+  if (!user.roles.includes(ROLES.CREATOR)) throw new HttpError(403, 'Only creators can upload purchase orders.');
+  checkDeclared(contentType, size);
+  const key = `pending/u/${user._id}/${randomUUID()}.pdf`;
+  return { key, uploadUrl: await createSignedUploadUrl(key), fileName: cleanName(fileName), maxBytes: config.maxPdfBytes };
+}
+
+/**
+ * Step 2: verify the uploaded bytes and read the header fields from the text
+ * layer. Values are suggestions for the form; nothing is saved here. When the
+ * PO is saved, the same key is attached and the server extracts again itself.
+ */
+export async function extractIntake(user, { key } = {}) {
+  if (!user.roles.includes(ROLES.CREATOR)) throw new HttpError(403, 'Only creators can upload purchase orders.');
+  if (typeof key !== 'string' || !intakeKeyRe(user._id).test(key)) {
+    throw badRequest('Unknown upload. Please choose the file again.');
+  }
+  const file = await verifyStoredPdf(key, { userId: String(user._id), intake: true });
+  const result = await extractPoFromPdf(file.bytes);
+  logger.info('PDF extraction', {
+    userId: String(user._id),
+    status: result.status,
+    reason: result.reason,
+    fieldsFound: Object.keys(result.fields).length,
+    durationMs: result.durationMs,
+  });
+  const fields = Object.fromEntries(Object.entries(result.fields).map(([k, v]) => [k, { value: v.value, raw: v.raw }]));
+  return { key, sizeBytes: file.size, ...result, fields };
+}
+
+function checkDeclared(contentType, size) {
+  if (contentType !== 'application/pdf') throw badRequest('Only PDF files can be uploaded.');
+  if (!Number.isInteger(size) || size <= 0) throw badRequest('The file is empty.');
+  if (size > config.maxPdfBytes) throw new HttpError(413, `The file is ${mb(size)}. The limit is ${mb(config.maxPdfBytes)}.`);
 }
 
 /** Signed, short-lived link to the current PDF, only for users who may view the PO. */

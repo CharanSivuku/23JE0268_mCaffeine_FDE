@@ -4,7 +4,8 @@ import ChecksPanel from '../components/ChecksPanel.jsx';
 import { formatDate, formatInr, paiseToInput } from '../lib/format.js';
 import { lineTotalPaise, toPaise } from '../lib/money.js';
 import { navigate } from '../lib/router.js';
-import { precheckPdf, uploadPdf } from '../lib/pdfUpload.js';
+import { precheckPdf, uploadForExtraction, uploadPdf } from '../lib/pdfUpload.js';
+import ExtractionNotice from '../components/ExtractionNotice.jsx';
 
 let keySeq = 0;
 const blankLine = () => ({ key: ++keySeq, sku: '', description: '', quantity: '', unitPrice: '', lineTotal: '' });
@@ -51,6 +52,9 @@ export default function POFormPage({ id }) {
   const [pdf, setPdf] = useState(null); // File chosen in this form, uploaded on save
   const [pdfError, setPdfError] = useState('');
   const [currentPdf, setCurrentPdf] = useState(null); // already attached (edit)
+  // New PO from a PDF: { phase: 'idle'|'uploading'|'reading'|'done'|'error', key, fileName, result, error }
+  const [intake, setIntake] = useState({ phase: 'idle' });
+  const [fromPdf, setFromPdf] = useState(() => new Set()); // header fields filled from the PDF and not edited since
   const checkSeq = useRef(0);
 
   useEffect(() => {
@@ -112,7 +116,38 @@ export default function POFormPage({ id }) {
     return out;
   }, [checks, fieldErrors, lines]);
 
-  const setH = (k) => (e) => setHeader((h) => ({ ...h, [k]: e.target.value }));
+  const setH = (k) => (e) => {
+    setHeader((h) => ({ ...h, [k]: e.target.value }));
+    setFromPdf((s) => (s.has(k) ? new Set([...s].filter((x) => x !== k)) : s));
+  };
+
+  async function handleIntakeFile(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const problem = await precheckPdf(file);
+    if (problem) {
+      e.target.value = '';
+      setIntake({ phase: 'error', error: problem });
+      return;
+    }
+    setIntake({ phase: 'uploading', fileName: file.name });
+    try {
+      const { key, extraction } = await uploadForExtraction(file);
+      // Only values the server read with confidence are filled; nothing else is touched.
+      const f = extraction.fields;
+      const filled = {};
+      if (f.poNumber) filled.poNumber = f.poNumber.value;
+      if (f.poDate) filled.poDate = formatDate(f.poDate.value);
+      if (f.vendorName) filled.vendorName = f.vendorName.value;
+      if (f.documentTotal) filled.documentTotal = paiseToInput(f.documentTotal.value);
+      setHeader((h) => ({ ...h, ...filled }));
+      setFromPdf(new Set(Object.keys(filled)));
+      setIntake({ phase: 'done', key, fileName: file.name, result: extraction });
+    } catch (err) {
+      e.target.value = '';
+      setIntake({ phase: 'error', error: err.message });
+    }
+  }
   const setL = (i, k) => (e) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
   const removeLine = (i) => setLines((ls) => (ls.length === 1 ? [blankLine()] : ls.filter((_, j) => j !== i)));
 
@@ -135,10 +170,13 @@ export default function POFormPage({ id }) {
       );
       return;
     }
-    if (pdf) {
+    if (pdf || (!editing && intake.key)) {
       setBusy('upload');
       try {
-        await uploadPdf(saved.id, pdf);
+        // A PDF read before saving is attached by its key; the server verifies
+        // and extracts it again itself rather than trusting the form.
+        if (!editing && intake.key) await api.confirmPdf(saved.id, intake.key, intake.fileName);
+        else await uploadPdf(saved.id, pdf);
       } catch (err) {
         setBusy('');
         if (!editing) navigate(`/pos/${saved.id}/edit`);
@@ -180,7 +218,9 @@ export default function POFormPage({ id }) {
 
   const field = (name, label, props = {}) => (
     <div className={`field ${errors[name] ? 'has-error' : ''}`}>
-      <label htmlFor={name}>{label}</label>
+      <label htmlFor={name}>
+        {label} {fromPdf.has(name) && <span className="tag pdf-tag">from PDF</span>}
+      </label>
       <input id={name} value={header[name]} onChange={setH(name)} aria-invalid={!!errors[name]} {...props} />
       {errors[name] && <p className="field-error">{errors[name]}</p>}
     </div>
@@ -206,6 +246,23 @@ export default function POFormPage({ id }) {
         }}
         noValidate
       >
+        {!editing && (
+          <section className="card intake">
+            <h2>Start from the PO PDF (optional)</h2>
+            <p className="muted small">Digital PDFs are read automatically. Scans and unreadable files are kept and attached, and you fill in the details by hand.</p>
+            <input
+              type="file"
+              accept="application/pdf,.pdf"
+              aria-label="PO PDF"
+              disabled={intake.phase === 'uploading'}
+              onChange={handleIntakeFile}
+            />
+            {intake.phase === 'uploading' && <p className="muted small">Uploading and reading {intake.fileName}…</p>}
+            {intake.phase === 'error' && <p className="field-error">{intake.error}</p>}
+            {intake.phase === 'done' && <ExtractionNotice result={intake.result} fileName={intake.fileName} />}
+          </section>
+        )}
+
         <section className="card form-grid">
           {field('poNumber', 'PO number', { placeholder: 'PO-2026-001', autoComplete: 'off' })}
           {field('poDate', 'PO date', { placeholder: 'DD-MM-YYYY', inputMode: 'numeric' })}
@@ -279,6 +336,7 @@ export default function POFormPage({ id }) {
           </div>
         </section>
 
+        {editing && (
         <section className="card">
           <h2>Original PDF</h2>
           <div className="field">
@@ -299,6 +357,7 @@ export default function POFormPage({ id }) {
             {pdf && <p className="muted small">Will be uploaded when you save: {pdf.name}</p>}
           </div>
         </section>
+        )}
 
         <ChecksPanel checks={checks} documentTotalPaise={toPaise(header.documentTotal)} />
 
@@ -312,13 +371,13 @@ export default function POFormPage({ id }) {
           <a className="button" href={editing ? `#/pos/${id}` : '#/my'}>
             Cancel
           </a>
-          <button type="submit" disabled={!!busy}>
+          <button type="submit" disabled={!!busy || intake.phase === 'uploading'}>
             {busy === 'save' ? 'Saving…' : busy === 'upload' ? 'Uploading PDF…' : 'Save draft'}
           </button>
           <button
             type="button"
             className="primary"
-            disabled={!!busy || !checks?.ok}
+            disabled={!!busy || !checks?.ok || intake.phase === 'uploading'}
             title={checks?.ok ? undefined : 'Fix the problems above first'}
             onClick={() => save(true)}
           >

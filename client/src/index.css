@@ -281,3 +281,10 @@ textarea { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px so
 .pdf-row h2 { margin-bottom: 4px; }
 .pdf-row p { margin: 0; }
 input[type='file'] { padding: 8px; }
+
+.notice.warn { background: var(--wait-bg); color: var(--text); border-left: 3px solid var(--bad-fg); }
+.extracted-list { margin: 8px 0 0; padding-left: 18px; }
+.pdf-tag { background: var(--info-bg); color: var(--info-fg); }
+.intake input[type='file'] { margin: 4px 0 8px; }
+.intake .notice { margin: 8px 0 0; }
+.extraction-summary { margin: -4px 4px 0; }

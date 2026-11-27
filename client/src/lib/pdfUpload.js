@@ -25,6 +25,23 @@ export async function uploadPdf(poId, file) {
   if (problem) throw new ApiError(400, { error: problem });
 
   const { key, uploadUrl } = await api.requestPdfUpload(poId, file);
+  await putFile(uploadUrl, file);
+  return api.confirmPdf(poId, key, file.name);
+}
+
+/**
+ * PDF-first flow for a new PO: upload to the creator's intake area, then ask the
+ * server to read it. Returns { key, extraction }; the key is attached on save.
+ */
+export async function uploadForExtraction(file) {
+  const problem = await precheckPdf(file);
+  if (problem) throw new ApiError(400, { error: problem });
+  const { key, uploadUrl } = await api.intakeUploadUrl(file);
+  await putFile(uploadUrl, file);
+  return { key, extraction: await api.intakeExtract(key) };
+}
+
+async function putFile(uploadUrl, file) {
   let res;
   try {
     res = await fetch(uploadUrl, {
@@ -40,7 +57,6 @@ export async function uploadPdf(poId, file) {
     const tooBig = res.status === 413 || /size|large/i.test(body?.message ?? body?.error ?? '');
     throw new ApiError(res.status, { error: tooBig ? 'The file is larger than 5 MB.' : 'The storage service rejected the file.' });
   }
-  return api.confirmPdf(poId, key, file.name);
 }
 
 /** Opens a fresh short-lived signed link. The tab is opened first so pop-up blockers allow it. */

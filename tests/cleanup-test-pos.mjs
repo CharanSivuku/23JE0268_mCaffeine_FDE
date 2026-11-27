@@ -46,6 +46,20 @@ if (storageOn) {
     }
   }
 }
+// Uploads made before a PO existed (pending/u/<userId>/...): in a test bucket these
+// are all test leftovers (e.g. PDFs picked in the form but never saved).
+if (storageOn) {
+  const users = await sb('POST', `/object/list/${bucket}`, { prefix: 'pending/u', limit: 1000 });
+  for (const u of users.ok ? await users.json() : []) {
+    const folder = `pending/u/${u.name}`;
+    const res = await sb('POST', `/object/list/${bucket}`, { prefix: folder, limit: 1000 });
+    const names = res.ok ? (await res.json()).map((o) => `${folder}/${o.name}`) : [];
+    if (names.length) {
+      await sb('DELETE', `/object/${bucket}`, { prefixes: names });
+      files += names.length;
+    }
+  }
+}
 const lines = await db.collection('polineitems').deleteMany({ purchaseOrder: { $in: ids } });
 const hist = await db.collection('poactionhistories').deleteMany({ purchaseOrder: { $in: ids } });
 const del = await db.collection('purchaseorders').deleteMany({ _id: { $in: ids } });

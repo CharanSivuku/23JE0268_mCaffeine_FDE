@@ -5,6 +5,7 @@ import { sameOrigin } from '../middleware/sameOrigin.js';
 import authRoutes from './auth.routes.js';
 import healthRoutes from './health.routes.js';
 import poRoutes from './po.routes.js';
+import { intakeExtract, intakeUploadUrl } from '../controllers/intake.controller.js';
 
 const router = Router();
 
@@ -18,5 +19,7 @@ router.use('/auth', authRoutes);
 // not matched above answers 401 to an anonymous caller before it can answer 404.
 router.use(ensureDb, requireAuth);
 router.use('/purchase-orders', poRoutes);
+router.post('/pdf-intake/upload-url', intakeUploadUrl);
+router.post('/pdf-intake/extract', intakeExtract);
 
 export default router;

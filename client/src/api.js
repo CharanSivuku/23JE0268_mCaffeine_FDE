@@ -68,4 +68,6 @@ export const api = {
     request('POST', `/purchase-orders/${id}/pdf/upload-url`, { fileName: file.name, contentType: file.type, size: file.size }),
   confirmPdf: (id, key, fileName) => request('POST', `/purchase-orders/${id}/pdf/confirm`, { key, fileName }).then((d) => d.sourceFile),
   getPdfUrl: (id) => request('GET', `/purchase-orders/${id}/pdf`),
+  intakeUploadUrl: (file) => request('POST', '/pdf-intake/upload-url', { fileName: file.name, contentType: file.type, size: file.size }),
+  intakeExtract: (key) => request('POST', '/pdf-intake/extract', { key }).then((d) => d.extraction),
 };

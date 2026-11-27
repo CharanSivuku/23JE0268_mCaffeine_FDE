@@ -74,6 +74,26 @@ const purchaseOrderSchema = new Schema(
       default: EXTRACTION_METHODS.MANUAL,
     },
     sourceFile: { type: sourceFileSchema, default: undefined },
+    // What the server read from the current PDF (kept so reviewers can compare it
+    // with what was finally saved). Re-computed by the server on every attach.
+    extraction: {
+      type: new Schema(
+        {
+          status: { type: String, enum: ['extracted', 'partial', 'unreadable'], required: true },
+          reason: { type: String, enum: ['no_text_layer', 'garbled_text', 'not_a_po', 'parse_error', null], default: null },
+          fields: {
+            poNumber: String,
+            poDate: String,
+            vendorName: String,
+            documentTotalPaise: Number,
+          },
+          warnings: [String],
+          extractedAt: { type: Date, default: Date.now },
+        },
+        { _id: false },
+      ),
+      default: undefined,
+    },
     // Earlier PDFs replaced while DRAFT/REJECTED. Kept (not deleted) for the audit trail.
     replacedFiles: { type: [sourceFileSchema], default: undefined },
   },
