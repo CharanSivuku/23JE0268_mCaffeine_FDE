@@ -22,7 +22,8 @@
     "test:extraction:e2e": "node --env-file-if-exists=.env tests/extraction.e2e.mjs",
     "test:live-extraction": "node --env-file-if-exists=.env tests/live-extraction.mjs",
     "test": "node tests/run-all.mjs",
-    "test:unit": "node --test tests/unit.test.mjs tests/extraction.test.mjs"
+    "test:unit": "node --test tests/unit.test.mjs tests/extraction.test.mjs",
+    "test:live": "node --env-file-if-exists=.env tests/live-workflow.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",

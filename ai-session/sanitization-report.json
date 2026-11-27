@@ -1,0 +1,35 @@
+{
+  "source": "Claude Code desktop session export (transcript.jsonl)",
+  "entriesInExport": 1930,
+  "entriesKept": 1488,
+  "keptTypes": [
+    "user",
+    "assistant",
+    "system"
+  ],
+  "droppedTypes": {
+    "custom-title": 24,
+    "agent-name": 22,
+    "mode": 22,
+    "atis-latch": 22,
+    "tools-used": 3,
+    "derived-from": 1,
+    "file-history-snapshot": 16,
+    "queue-operation": 6,
+    "attachment": 87,
+    "data-flow-records": 35,
+    "last-prompt": 21,
+    "api-request-shape": 2,
+    "api-request-blob": 147,
+    "api-request": 32,
+    "file-history-delta": 2
+  },
+  "redactions": {
+    "env_secret_value": 0,
+    "session_token": 48,
+    "personal_email": 4,
+    "ip_address": 2,
+    "os_user_name": 3640
+  },
+  "userPromptsInReadableView": 15
+}
