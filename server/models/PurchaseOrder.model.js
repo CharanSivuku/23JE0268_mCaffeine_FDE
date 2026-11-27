@@ -80,6 +80,8 @@ const purchaseOrderSchema = new Schema(
       type: new Schema(
         {
           status: { type: String, enum: ['extracted', 'partial', 'unreadable'], required: true },
+          method: { type: String, enum: ['text_layer', 'ocr', 'none'] },
+          ocrConfidence: { type: Number, min: 0, max: 100 },
           reason: { type: String, enum: ['no_text_layer', 'garbled_text', 'not_a_po', 'parse_error', null], default: null },
           fields: {
             poNumber: String,
@@ -88,7 +90,7 @@ const purchaseOrderSchema = new Schema(
             documentTotalPaise: Number,
           },
           warnings: [String],
-          lineItemsStatus: { type: String, enum: ['extracted', 'partial', 'not_found'] },
+          lineItemsStatus: { type: String, enum: ['extracted', 'partial', 'not_found', 'too_many'] },
           // Rows as read from the PDF (null = could not be read), in document order.
           lineItems: {
             type: [

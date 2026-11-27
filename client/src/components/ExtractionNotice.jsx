@@ -14,8 +14,13 @@ export default function ExtractionNotice({ result, fileName }) {
   }
   const entries = Object.entries(result.fields);
   return (
-    <div className={`notice ${result.status === 'extracted' ? 'ok' : 'warn'}`}>
-      <strong>Read from the PDF text layer:</strong> {result.message}
+    <div className={`notice ${result.status === 'extracted' && result.method !== 'ocr' ? 'ok' : 'warn'}`}>
+      <strong>
+        {result.method === 'ocr'
+          ? `Read by OCR from a scanned image (confidence ${result.ocr?.confidence ?? '?'}%):`
+          : 'Read from the PDF text layer:'}
+      </strong>{' '}
+      {result.message}
       <ul className="extracted-list">
         {entries.map(([k, v]) => (
           <li key={k}>
@@ -29,7 +34,9 @@ export default function ExtractionNotice({ result, fileName }) {
           ? `Line items: ${result.lineItems.items.length} row${result.lineItems.items.length > 1 ? 's' : ''} read${
               result.lineItems.status === 'partial' ? ', some cells could not be read and are left empty (highlighted below)' : ''
             }.`
-          : 'Line items: no table could be read. Add the rows by hand.'}
+          : result.lineItems?.status === 'too_many'
+            ? `Line items: the PDF lists ${result.lineItems.rowCount} rows, more than a PO can hold here, so none were filled.`
+            : 'Line items: no table could be read. Add the rows by hand.'}
       </p>
       {[...result.warnings, ...(result.lineItems?.warnings ?? [])].map((w) => (
         <p key={w} className="small">

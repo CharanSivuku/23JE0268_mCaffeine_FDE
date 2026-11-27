@@ -25,6 +25,12 @@ const LABELS = {
   ],
 };
 
+// Labels of OTHER boxes that sit next to a field label in boxed layouts
+// ("SUPPLIER | DELIVER TO"): never a value.
+const OTHER_LABELS = /^(deliver(y)?(\s*(to|address|at))?|ship\s*to|bill\s*to|invoice\s*to|consignee|buyer|currency|payment(\s*terms)?|gstin|address|contact|phone|email|po\s*date|order\s*date|date)\s*:?\s*$/i;
+const isLabelOnly = (text) =>
+  OTHER_LABELS.test(text.trim()) || Object.values(LABELS).flat().some((l) => new RegExp(String.raw`^(?:${l})\s*[:#.]?\s*$`, 'i').test(text.trim()));
+
 const VALIDATORS = {
   poNumber: (raw) => {
     const v = raw.replace(/\s+/g, '').replace(/[.,;]+$/, '');
@@ -75,7 +81,7 @@ export function extractHeaderFields(pages) {
             const options = m[1].trim()
               ? [[m[1].trim(), seg.text]]
               : [row.segments[si + 1], page.rows[ri + 1]?.segments.find((s) => Math.abs(s.x - seg.x) < 25)]
-                  .filter(Boolean)
+                  .filter((s) => s && !isLabelOnly(s.text))
                   .map((s) => [s.text.replace(/^[:\-–\s]+/, ''), `${seg.text} ${s.text}`]);
             for (const [raw, source] of options) {
               const parsed = VALIDATORS[field](raw);

@@ -1,5 +1,5 @@
 import { parseDateToIso } from '../utils/dates.js';
-import { lineTotalPaise, toPaise } from '../utils/money.js';
+import { hasValidGrouping, lineTotalPaise, toPaise } from '../utils/money.js';
 import { badRequest } from '../utils/httpError.js';
 
 export const MAX_LINE_ITEMS = 200;
@@ -8,6 +8,7 @@ const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 
 function parseQuantity(v) {
   if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'number' && !hasValidGrouping(String(v).trim())) return null; // "1,5" is not 15
   const n = typeof v === 'number' ? v : Number(String(v).replace(/,/g, '').trim());
   if (!Number.isFinite(n) || n <= 0) return null;
   if (Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) return null; // > 3 decimals

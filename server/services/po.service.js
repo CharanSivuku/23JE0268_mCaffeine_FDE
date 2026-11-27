@@ -90,6 +90,8 @@ function serializeExtraction(po, lines = []) {
   const read = Object.entries(e.fields?.toObject?.() ?? e.fields ?? {}).filter(([, v]) => v !== undefined && v !== null);
   return {
     status: e.status,
+    method: e.method ?? (e.status === 'unreadable' ? 'none' : 'text_layer'),
+    ocrConfidence: e.ocrConfidence ?? null,
     reason: e.reason ?? null,
     fieldsRead: read.map(([k]) => k),
     editedFields: read.filter(([k, v]) => current[k] !== v).map(([k]) => k),

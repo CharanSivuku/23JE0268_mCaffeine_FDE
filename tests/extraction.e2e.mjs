@@ -40,6 +40,14 @@ const payload = (ex, extra = {}) => ({
   documentTotal: ex.fields.documentTotal ? (ex.fields.documentTotal.value / 100).toFixed(2) : undefined, ...extra,
 });
 
+// What the form sends for extracted rows: empty string where the PDF had nothing readable.
+const rowsPayload = (items) => items.map((i) => ({
+  sku: i.sku ?? '', description: i.description ?? '',
+  quantity: i.quantity == null ? '' : String(i.quantity),
+  unitPrice: i.unitPricePaise == null ? '' : (i.unitPricePaise / 100).toFixed(2),
+  lineTotal: i.lineTotalPaise == null ? '' : (i.lineTotalPaise / 100).toFixed(2),
+}));
+
 const [c1, c2, a1] = await Promise.all(['creator1', 'creator2', 'approver1'].map(login));
 
 console.log('\n== intake permissions and file checks');
@@ -95,18 +103,43 @@ expect('lines add up to ₹1,24,500 vs printed ₹1,42,500 -> PO maths error', p
 r = await call(c1, 'POST', `/purchase-orders/${po2.id}/submit`);
 expect('submit blocked by the server (400)', r.status === 400 && r.data.checks?.errors?.length > 0, S(r));
 
-console.log('\n== sample_4_garbled.pdf (manual fallback)');
+console.log('\n== sample_4_garbled.pdf (scanned): OCR fallback');
+const { makePdf: mk } = await import('./fixtures/makePdf.mjs');
+let t0 = Date.now();
 const s4 = await intake(c1, sample('sample_4_garbled.pdf'), 'sample_4_garbled.pdf');
 const e4 = s4.data.extraction;
-expect('unreadable (garbled_text), no values returned', e4.status === 'unreadable' && e4.reason === 'garbled_text' && Object.keys(e4.fields).length === 0, JSON.stringify(e4));
-expect('message tells the user to enter details by hand', /by hand/.test(e4.message));
-r = await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-S4`, poDate: '18-11-2026', vendorName: 'Manual Vendor', documentTotal: '45000', lineItems: [{ sku: 'X', quantity: 3000, unitPrice: '15' }] });
+const ocrMs = Date.now() - t0;
+expect('read by OCR (text layer garbled), method "ocr"', e4.status === 'extracted' && e4.method === 'ocr', JSON.stringify(e4).slice(0, 300));
+expect('PO-2026-005 / 22/11/2026 / Green Leaf Naturals / Rs. 1,91,400.00', JSON.stringify(vals(e4)) === JSON.stringify({ poNumber: 'PO-2026-005', poDate: '2026-11-22', vendorName: 'Green Leaf Naturals', documentTotal: 19140000 }), JSON.stringify(vals(e4)));
+expect('4 rows in order, sum ₹1,91,400 = Grand Total', e4.lineItems.items.map((i) => `${i.sku}:${i.quantity}:${i.unitPricePaise}:${i.lineTotalPaise}`).join() === 'HY-305:600:8800:5280000,HY-311:450:13200:5940000,MC-042:1200:2850:3420000,HY-320:1000:4500:4500000' && e4.lineItems.calculatedTotalPaise === 19140000, JSON.stringify(e4.lineItems.items.map((i) => [i.sku, i.quantity, i.unitPricePaise, i.lineTotalPaise])));
+expect('user is told the values came from OCR', /OCR/.test(e4.message) && e4.ocr.confidence >= 80);
+r = await call(c1, 'POST', '/purchase-orders', payload(e4, { poNumber: `${RUN}-S4`, lineItems: rowsPayload(e4.lineItems.items) }));
 const po4 = r.data.purchaseOrder;
+expect('OCR values pass the same checks (totals match)', r.status === 201 && po4.checks.ok && po4.checks.totalsMatch === true, S(r));
+t0 = Date.now();
 r = await call(c1, 'POST', `/purchase-orders/${po4.id}/pdf/confirm`, { key: s4.key, fileName: 'sample_4_garbled.pdf' });
-expect('original PDF kept and attached', r.status === 200, S(r));
+const attachMs = Date.now() - t0;
+expect('scan attached; second extraction served from the server cache', r.status === 200, S(r));
+console.log(`      intake with OCR ${ocrMs} ms, attach ${attachMs} ms`);
 d = (await call(c1, 'GET', `/purchase-orders/${po4.id}`)).data.purchaseOrder;
-expect('stored as manual entry, reason garbled_text', d.extractionMethod === 'manual' && d.extraction.status === 'unreadable' && d.extraction.reason === 'garbled_text');
-expect('unreadable PO is still openable and submittable when complete', (await call(c1, 'GET', `/purchase-orders/${po4.id}/pdf`)).status === 200 && (await call(c1, 'POST', `/purchase-orders/${po4.id}/submit`)).status === 200);
+expect('stored: extractionMethod "ocr", confidence recorded, rows unchanged', d.extractionMethod === 'ocr' && d.extraction.method === 'ocr' && d.extraction.ocrConfidence >= 80 && d.extraction.lineItemsRead === 4 && d.extraction.lineItemsEdited === false, JSON.stringify(d.extraction));
+expect('submit allowed', (await call(c1, 'POST', `/purchase-orders/${po4.id}/submit`)).status === 200);
+
+console.log('\n== unreadable scan: manual fallback');
+const w = 600, h = 850, noise = new Uint8Array(w * h);
+let seed = 11;
+for (let i = 0; i < noise.length; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; noise[i] = seed % 256; }
+const sN = await intake(c1, mk([], { image: { width: w, height: h, gray: noise } }), 'bad-scan.pdf');
+const eN = sN.data.extraction;
+expect('OCR result unreliable -> unreadable, nothing filled', eN.status === 'unreadable' && Object.keys(eN.fields).length === 0 && eN.lineItems.items.length === 0 && eN.ocr.attempted, JSON.stringify(eN).slice(0, 300));
+expect('message says OCR was tried and to enter details by hand', /OCR was tried/.test(eN.message) && /by hand/.test(eN.message), eN.message);
+r = await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-SN`, poDate: '18-11-2026', vendorName: 'Manual Vendor', documentTotal: '45000', lineItems: [{ sku: 'X', quantity: 3000, unitPrice: '15' }] });
+const poN = r.data.purchaseOrder;
+r = await call(c1, 'POST', `/purchase-orders/${poN.id}/pdf/confirm`, { key: sN.key, fileName: 'bad-scan.pdf' });
+expect('original scan kept and attached', r.status === 200, S(r));
+d = (await call(c1, 'GET', `/purchase-orders/${poN.id}`)).data.purchaseOrder;
+expect('stored as manual entry', d.extractionMethod === 'manual' && d.extraction.status === 'unreadable');
+expect('manual PO still openable and submittable when complete', (await call(c1, 'GET', `/purchase-orders/${poN.id}/pdf`)).status === 200 && (await call(c1, 'POST', `/purchase-orders/${poN.id}/submit`)).status === 200);
 
 console.log('\n== validation on save and submit');
 r = await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-V1`, lineItems: [{ quantity: 0, unitPrice: '10' }] });
@@ -123,13 +156,7 @@ expect('missing date/vendor/total -> submit refused listing each', r.status === 
 
 // ---------------- Level 2: line items ----------------
 const { makePdf } = await import('./fixtures/makePdf.mjs');
-// What the form sends for extracted rows: empty string where the PDF had nothing readable.
-const rowsPayload = (items) => items.map((i) => ({
-  sku: i.sku ?? '', description: i.description ?? '',
-  quantity: i.quantity == null ? '' : String(i.quantity),
-  unitPrice: i.unitPricePaise == null ? '' : (i.unitPricePaise / 100).toFixed(2),
-  lineTotal: i.lineTotalPaise == null ? '' : (i.lineTotalPaise / 100).toFixed(2),
-}));
+
 
 console.log('\n== L2 sample_1_digital.pdf');
 const l1 = (await intake(c1, sample('sample_1_digital.pdf'), 'sample_1_digital.pdf')).data.extraction;
@@ -186,6 +213,39 @@ fixedRows[0].lineTotal = '60000.00';
 x = await call(c1, 'PATCH', `/purchase-orders/${po.id}`, { documentTotal: '60950', lineItems: fixedRows });
 expect('corrected rows + total -> checks pass', x.data.purchaseOrder.checks.ok, S(x));
 expect('submit allowed after correction', (await call(c1, 'POST', `/purchase-orders/${po.id}/submit`)).status === 200);
+
+console.log('\n== incomplete rows cannot be saved via the API (create or PATCH, draft or not)');
+const base = { poDate: '15-11-2026', vendorName: 'V', documentTotal: '1000' };
+const good = { sku: 'A', description: 'Item', quantity: '10', unitPrice: '100.00' };
+const cases = [
+  ['quantity key missing', { sku: 'A', unitPrice: '100' }, 'quantity'],
+  ['quantity null', { ...good, quantity: null }, 'quantity'],
+  ['quantity ""', { ...good, quantity: '' }, 'quantity'],
+  ['quantity "   "', { ...good, quantity: '   ' }, 'quantity'],
+  ['quantity "0"', { ...good, quantity: '0' }, 'quantity'],
+  ['quantity -5', { ...good, quantity: -5 }, 'quantity'],
+  ['quantity "five"', { ...good, quantity: 'five' }, 'quantity'],
+  ['unit price key missing', { sku: 'A', quantity: '10' }, 'unitPrice'],
+  ['unit price null', { ...good, unitPrice: null }, 'unitPrice'],
+  ['unit price ""', { ...good, unitPrice: '' }, 'unitPrice'],
+  ['unit price "0.00"', { ...good, unitPrice: '0.00' }, 'unitPrice'],
+  ['unit price "12O.00" (letter O)', { ...good, unitPrice: '12O.00' }, 'unitPrice'],
+  ['unit price "120,5" (comma decimal)', { ...good, unitPrice: '120,5' }, 'unitPrice'],
+  ['quantity "1,5" (comma decimal)', { ...good, quantity: '1,5' }, 'quantity'],
+  ['description-only row', { description: 'Just a note' }, 'quantity'],
+  ['entirely empty row {}', {}, 'quantity'],
+];
+for (const [name, rowBody, field] of cases) {
+  const r = await call(c1, 'POST', '/purchase-orders', { ...base, poNumber: `${RUN}-INC-${cases.findIndex((c) => c[0] === name)}`, lineItems: [good, rowBody] });
+  expect(`create: ${name} -> 400 at lineItems.1.${field}`, r.status === 400 && r.data?.fields?.[`lineItems.1.${field}`], S(r));
+}
+const ok = (await call(c1, 'POST', '/purchase-orders', { ...base, poNumber: `${RUN}-INC-OK`, lineItems: [good] })).data.purchaseOrder;
+x = await call(c1, 'PATCH', `/purchase-orders/${ok.id}`, { lineItems: [good, { ...good, sku: 'B', unitPrice: '' }] });
+expect('PATCH adding an incomplete row -> 400 at lineItems.1.unitPrice', x.status === 400 && x.data.fields?.['lineItems.1.unitPrice'], S(x));
+d = (await call(c1, 'GET', `/purchase-orders/${ok.id}`)).data.purchaseOrder;
+expect('stored PO unchanged (still 1 row, nothing partially saved or dropped)', d.lineItems.length === 1 && d.lineItems[0].sku === 'A');
+x = await call(c1, 'POST', '/purchase-orders/check', { ...base, poNumber: `${RUN}-INC-CHK`, lineItems: [{ ...good, quantity: '' }] });
+expect('live check endpoint reports the same field error', x.status === 400 && x.data.fields?.['lineItems.0.quantity'], S(x));
 
 console.log('\n== ₹1 tolerance');
 const tol = async (total, label) => (await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-T${label}`, poDate: '15-11-2026', vendorName: 'V', documentTotal: total, lineItems: [{ sku: 'A', quantity: 3, unitPrice: '333.33', lineTotal: '999.99' }] })).data.purchaseOrder.checks;

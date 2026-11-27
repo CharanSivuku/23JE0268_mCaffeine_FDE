@@ -3,6 +3,14 @@
 
 const MONEY_RE = /^(\d+)(?:\.(\d{1,2}))?$/;
 
+// Commas are only accepted as thousands separators: Indian (1,24,500) or Western
+// (124,500). "120,5" (a decimal comma) is rejected instead of becoming 1205.
+const GROUPED_INDIAN = /^\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$/;
+const GROUPED_WESTERN = /^\d{1,3}(,\d{3})+(\.\d+)?$/;
+export function hasValidGrouping(numeric) {
+  return !numeric.includes(',') || GROUPED_INDIAN.test(numeric) || GROUPED_WESTERN.test(numeric);
+}
+
 /**
  * Parse "₹1,24,500.00", "Rs. 124500", "INR 1,24,500", "124,500" or a number into integer paise.
  * Returns null when the input is not a valid non-negative amount.
@@ -13,10 +21,12 @@ export function toPaise(input) {
     if (!Number.isFinite(input) || input < 0) return null;
     input = input.toFixed(2); // a JSON number such as 120.5 -> "120.50"
   }
-  const cleaned = String(input)
+  const stripped = String(input)
     .trim()
     .replace(/^(?:₹|rs\.?|inr)\s*/i, '')
-    .replace(/[,\s]/g, '');
+    .replace(/\s/g, '');
+  if (!hasValidGrouping(stripped)) return null;
+  const cleaned = stripped.replace(/,/g, '');
   const m = MONEY_RE.exec(cleaned);
   if (!m) return null;
   const paise = Number(m[1]) * 100 + Number((m[2] || '').padEnd(2, '0'));

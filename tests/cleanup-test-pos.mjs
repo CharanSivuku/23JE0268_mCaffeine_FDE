@@ -63,5 +63,7 @@ if (storageOn) {
 const lines = await db.collection('polineitems').deleteMany({ purchaseOrder: { $in: ids } });
 const hist = await db.collection('poactionhistories').deleteMany({ purchaseOrder: { $in: ids } });
 const del = await db.collection('purchaseorders').deleteMany({ _id: { $in: ids } });
-console.log(`[${dbName}${storageOn ? ` / ${bucket}` : ''}] removed ${del.deletedCount} POs (${prefixes.join(', ')}), ${lines.deletedCount} line items, ${hist.deletedCount} history entries, ${files} files`);
+// Extraction cache entries in the test database are test leftovers too.
+const cacheGone = (await db.collection('extractioncaches').deleteMany({})).deletedCount;
+console.log(`[${dbName}${storageOn ? ` / ${bucket}` : ''}] removed ${cacheGone} cache entries, ${del.deletedCount} POs (${prefixes.join(', ')}), ${lines.deletedCount} line items, ${hist.deletedCount} history entries, ${files} files`);
 await mongoose.disconnect();

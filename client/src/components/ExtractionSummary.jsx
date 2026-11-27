@@ -12,10 +12,10 @@ export default function ExtractionSummary({ extraction: e }) {
   return (
     <p className="extraction-summary muted small">
       {e.status === 'unreadable' ? (
-        <>Extraction: manual entry. The PDF could not be read automatically because {REASON[e.reason] ?? 'it was unreadable'}.</>
+        <>Extraction: manual entry. The PDF could not be read automatically because {REASON[e.reason] ?? 'it was unreadable'}, and OCR did not give a reliable result.</>
       ) : (
         <>
-          Extraction: <strong>text layer</strong> · read {e.fieldsRead.length} of 4 fields ({list(e.fieldsRead)})
+          Extraction: <strong>{e.method === 'ocr' ? `OCR of a scanned image (confidence ${e.ocrConfidence ?? '?'}%)` : 'text layer'}</strong> · read {e.fieldsRead.length} of 4 fields ({list(e.fieldsRead)})
           {e.editedFields.length ? <> · changed by hand afterwards: {list(e.editedFields)}</> : ' · none changed by hand'}
           {' · '}
           {e.lineItemsRead ? `${e.lineItemsRead} line item${e.lineItemsRead > 1 ? 's' : ''} read${e.lineItemsEdited ? ', edited afterwards' : ', unchanged'}` : 'no line items read'}

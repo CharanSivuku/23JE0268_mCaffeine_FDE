@@ -5,7 +5,7 @@
   "type": "module",
   "description": "PEP Brands FDE assignment: React (Vite) frontend + Express API on Vercel, MongoDB Atlas via Mongoose.",
   "engines": {
-    "node": ">=20"
+    "node": "26.x"
   },
   "scripts": {
     "dev:api": "node --env-file-if-exists=.env --watch server/local.js",
@@ -19,13 +19,18 @@
     "storage:setup": "node --env-file-if-exists=.env server/scripts/setup-storage.js",
     "test:pdf": "node --env-file-if-exists=.env tests/pdf.e2e.mjs",
     "test:extraction": "node --test tests/extraction.test.mjs",
-    "test:extraction:e2e": "node --env-file-if-exists=.env tests/extraction.e2e.mjs"
+    "test:extraction:e2e": "node --env-file-if-exists=.env tests/extraction.e2e.mjs",
+    "test:live-extraction": "node --env-file-if-exists=.env tests/live-extraction.mjs",
+    "test": "node tests/run-all.mjs",
+    "test:unit": "node --test tests/unit.test.mjs tests/extraction.test.mjs"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "bcrypt": "^6.0.0",
     "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
+    "tesseract.js": "^7.0.0",
     "unpdf": "^2.2.3"
   }
 }

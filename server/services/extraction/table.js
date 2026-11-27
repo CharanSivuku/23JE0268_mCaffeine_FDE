@@ -20,7 +20,11 @@ const COLUMN_LABELS = [
   ['unitPrice', /^(unit\s*price|price|rate|unit\s*rate|price\s*\/\s*unit|unit\s*cost|rate\s*\(.*\))$/i],
   ['lineTotal', /^(amount|line\s*total|total|value|net\s*amount|total\s*amount|amount\s*\(.*\))$/i],
 ];
-const TOTAL_ROW = /^(po\s*total|p\.o\.\s*total|grand\s*total|sub\s*-?\s*total|total(\s*(amount|value|payable))?|net\s*(total|amount|payable)|order\s*total)\b/i;
+// A totals label must be followed by ":" / "-", an amount, or nothing; so
+// "PO TOTAL :" and "Grand Total ₹1,24,500" qualify but "Total weight: 25 kg" does not.
+const TOTAL_LABEL = /^(po\s*total|p\.o\.\s*total|grand\s*total|sub\s*-?\s*total|total(\s*(amount|value|payable))?|net\s*(total|amount|payable)|order\s*total)(?=\s*[:\-–]|\s*(₹|rs\.?|inr)?\s*[\d,]+(\.\d{1,2})?\s*$|\s*$)/i;
+// Lines that are commentary, never part of an item's description.
+const NOTE_LINE = /^(\*|†|note|notes|remarks?|n\.?\s?b\.?|attn\.?|attention|important|please|kindly|instructions?)(\b|[:.\s-])/i;
 const END_ROW = /^(terms|authori[sz]ed|signature|declaration|for\s+pep)/i; // notes/remarks do NOT end the table
 const SKU_SHAPE = /^[A-Za-z0-9][A-Za-z0-9\-/._]{1,31}$/;
 
@@ -29,20 +33,37 @@ function classifyHeaderCell(text) {
   return COLUMN_LABELS.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
-/** A header row has a quantity column, a money column and an item column. */
+/**
+ * A header row has a quantity column, a money column and an item column.
+ * Labels are matched on whole cells ("Item Code", "Rate (Rs.)"); single words are
+ * only a fallback for a cell that merged two labels. OCR yields one piece per
+ * word, so matching words first would read "Item Code" as Item + Code.
+ */
 function detectHeader(row) {
   const cols = [];
-  for (const p of row.pieces) {
-    const key = classifyHeaderCell(p.text);
-    if (key && !cols.some((c) => c.key === key)) cols.push({ key, x0: p.x, x1: p.end });
+  const add = (key, x0, x1) => key && !cols.some((c) => c.key === key) && cols.push({ key, x0, x1 });
+  for (const seg of row.segments) {
+    const key = classifyHeaderCell(seg.text);
+    if (key) add(key, seg.x, seg.end ?? seg.x);
+    else for (const p of row.pieces.filter((pc) => pc.x >= seg.x - 0.5 && pc.end <= (seg.end ?? Infinity) + 0.5)) add(classifyHeaderCell(p.text), p.x, p.end);
   }
   const has = (k) => cols.some((c) => c.key === k);
   const ok = has('quantity') && (has('unitPrice') || has('lineTotal')) && (has('description') || has('sku'));
-  return ok ? cols.sort((a, b) => a.x0 - b.x0) : null;
+  if (!ok) return null;
+  cols.sort((a, b) => a.x0 - b.x0);
+  // Each column owns the zone up to halfway to its neighbours, so left-aligned
+  // text and right-aligned numbers both land under the right header.
+  cols.forEach((c, i) => {
+    c.zoneStart = i === 0 ? -Infinity : (cols[i - 1].x1 + c.x0) / 2;
+    c.zoneEnd = i === cols.length - 1 ? Infinity : (c.x1 + cols[i + 1].x0) / 2;
+  });
+  return cols;
 }
 
 function assignColumn(piece, cols) {
   const center = (piece.x + piece.end) / 2;
+  const zone = cols.find((c) => center >= c.zoneStart && center < c.zoneEnd);
+  if (zone) return zone.key;
   let best = null;
   let bestOverlap = 0;
   for (const c of cols) {
@@ -99,8 +120,9 @@ export function extractLineItems(pages) {
         continue;
       }
       if (!cols) continue;
-      const firstText = row.pieces[0]?.text ?? '';
-      if (TOTAL_ROW.test(firstText) || row.pieces.some((p) => TOTAL_ROW.test(p.text) && /:\s*$|total\s*:/i.test(p.text))) {
+      // Judge the row by its first cell, not its first word (OCR gives words).
+      const firstText = row.segments[0]?.text ?? row.pieces[0]?.text ?? '';
+      if (isTotalRow(row)) {
         ended = 'total_row';
         break;
       }
@@ -121,8 +143,11 @@ export function extractLineItems(pages) {
       // A wrapped description line sits entirely in the description column and starts
       // at (or right of) its left edge; a note that starts under the SKU column does not.
       const descCol = cols.find((c) => c.key === 'description');
+      // "Label: value" lines (Total weight: 25 kg, Batch: B-12) are annotations, not
+      // wrapped product names; they are skipped with a warning the user can see.
+      const isNote = NOTE_LINE.test(firstText) || /^[A-Za-z][A-Za-z .&/()-]{1,30}:\s*\S/.test(firstText);
       const onlyDescription =
-        Object.keys(cells).every((k) => k === 'description') && descCol && row.pieces.every((p) => p.x >= descCol.x0 - 6);
+        !isNote && Object.keys(cells).every((k) => k === 'description') && descCol && row.pieces.every((p) => p.x >= descCol.x0 - 6);
       const prev = items.at(-1);
       const closeBelow = lastItemRow && lastItemRow.pageIndex === pageIndex && lastItemRow.y - row.y > 0 && lastItemRow.y - row.y <= 18;
       if (onlyDescription && prev && closeBelow) {
@@ -140,6 +165,16 @@ export function extractLineItems(pages) {
 
   if (cols && !items.length) warnings.push('A line-item table header was found, but no item rows could be read.');
   return { found: Boolean(cols), columns: cols ? cols.map((c) => c.key) : [], items, warnings, ended };
+}
+
+/** A totals row: a totals label cell AND an amount on the row (in the label cell or a later cell). */
+function isTotalRow(row) {
+  const cells = row.segments.length ? row.segments : row.pieces;
+  const labelIdx = cells.findIndex((c) => TOTAL_LABEL.test(c.text));
+  if (labelIdx < 0) return false;
+  const label = cells[labelIdx].text;
+  const rest = [label.replace(/^[^:\-–₹\d]*[:\-–]?/, ''), ...cells.slice(labelIdx + 1).map((c) => c.text)];
+  return rest.some((t) => parseMoney(t.trim()) !== null);
 }
 
 function buildItem(cells, lineNo, cols) {

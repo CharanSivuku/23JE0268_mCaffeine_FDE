@@ -14,7 +14,8 @@ import {
   moveObject,
 } from './storage.service.js';
 import { runInTransaction } from './transaction.service.js';
-import { extractPoFromPdf } from './extraction/index.js';
+import { EXTRACTOR_VERSION, extractPoFromPdf } from './extraction/index.js';
+import { ExtractionCache } from '../models/index.js';
 import { ROLES } from '../config/constants.js';
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
@@ -65,7 +66,8 @@ export async function confirmUpload(user, poId, { key, fileName } = {}) {
   }
 
   const file = await verifyStoredPdf(key, { userId: user._id, poId: po._id });
-  const extraction = toExtractionRecord(await extractPoFromPdf(file.bytes));
+  const result = await extractCached(file.bytes);
+  const extraction = toExtractionRecord(result);
 
   const finalKey = `pos/${po._id}/${key.split('/').pop()}`;
   await moveObject(key, finalKey);
@@ -88,7 +90,7 @@ export async function confirmUpload(user, poId, { key, fileName } = {}) {
       const updated = await PurchaseOrder.findOneAndUpdate(
         { _id: po._id, createdBy: user._id, status: { $in: ['DRAFT', 'REJECTED'] } },
         {
-          $set: { sourceFile, extraction, extractionMethod: extraction.status === 'unreadable' ? 'manual' : 'text_layer' },
+          $set: { sourceFile, extraction, extractionMethod: extraction.status === 'unreadable' ? 'manual' : result.method },
           ...(previous ? { $push: { replacedFiles: previous } } : {}),
         },
         { returnDocument: 'after', runValidators: true, session },
@@ -157,6 +159,8 @@ function toExtractionRecord(result) {
   const f = result.fields;
   return {
     status: result.status,
+    method: result.method,
+    ocrConfidence: result.method === 'ocr' ? result.ocr?.confidence ?? undefined : undefined,
     reason: result.reason ?? null,
     fields: {
       poNumber: f.poNumber?.value,
@@ -198,7 +202,7 @@ export async function extractIntake(user, { key } = {}) {
     throw badRequest('Unknown upload. Please choose the file again.');
   }
   const file = await verifyStoredPdf(key, { userId: String(user._id), intake: true });
-  const result = await extractPoFromPdf(file.bytes);
+  const result = await extractCached(file.bytes);
   logger.info('PDF extraction', {
     userId: String(user._id),
     status: result.status,
@@ -206,10 +210,26 @@ export async function extractIntake(user, { key } = {}) {
     fieldsFound: Object.keys(result.fields).length,
     lineItems: result.lineItems.items.length,
     lineItemsStatus: result.lineItems.status,
+    method: result.method,
+    ocr: result.ocr?.attempted ? `${result.ocr.outcome}${result.ocr.confidence != null ? ` ${result.ocr.confidence}%` : ''} ${result.ocr.durationMs}ms` : undefined,
     durationMs: result.durationMs,
   });
   const fields = Object.fromEntries(Object.entries(result.fields).map(([k, v]) => [k, { value: v.value, raw: v.raw }]));
   return { key, sizeBytes: file.size, ...result, fields };
+}
+
+/** Extraction by file content hash: OCR (seconds) runs at most once per file and version. */
+async function extractCached(bytes) {
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const hit = await ExtractionCache.findOne({ sha256, version: EXTRACTOR_VERSION }).lean();
+  if (hit) return hit.result;
+  const result = await extractPoFromPdf(bytes);
+  await ExtractionCache.updateOne(
+    { sha256, version: EXTRACTOR_VERSION },
+    { $setOnInsert: { result, createdAt: new Date() } },
+    { upsert: true },
+  ).catch((err) => logger.warn('Extraction cache write failed', { error: err.message }));
+  return result;
 }
 
 function checkDeclared(contentType, size) {

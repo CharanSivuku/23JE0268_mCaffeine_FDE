@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { extractPoFromPdf } from '../server/services/extraction/index.js';
 import { makePdf } from './fixtures/makePdf.mjs';
+import { bigTablePdf, paddedPdf } from './fixtures/largePdfs.mjs';
 
 const SAMPLES = process.env.SAMPLES_DIR || fileURLToPath(new URL('./fixtures/samples', import.meta.url));
 const values = (r) => Object.fromEntries(Object.entries(r.fields).map(([k, v]) => [k, v.value]));
@@ -31,8 +32,8 @@ for (const [file, expected] of [
   });
 }
 
-test('sample: sample_4_garbled.pdf is unreadable and fills nothing', { skip: !existsSync(`${SAMPLES}/sample_4_garbled.pdf`) && 'samples not available' }, async () => {
-  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`));
+test('sample: sample_4_garbled.pdf text layer alone is unreadable and fills nothing (OCR off)', { skip: !existsSync(`${SAMPLES}/sample_4_garbled.pdf`) && 'samples not available' }, async () => {
+  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`), { ocr: false });
   assert.equal(r.status, 'unreadable');
   assert.equal(r.reason, 'garbled_text');
   assert.deepEqual(r.fields, {});
@@ -161,8 +162,8 @@ test('L2 sample 2: items add up to ₹1,24,500 while the printed total stays ₹
   assert.equal(r.fields.documentTotal.value - r.lineItems.calculatedTotalPaise, 1800000); // ₹18,000
 });
 
-test('L2 sample 4 (garbled): no line items invented', async () => {
-  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`));
+test('L2 sample 4 without OCR: no line items invented', async () => {
+  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`), { ocr: false });
   assert.equal(r.lineItems.status, 'not_found');
   assert.deepEqual(r.lineItems.items, []);
 });
@@ -284,4 +285,140 @@ test('L2 header fields but no table: no items invented', async () => {
   assert.equal(r.status, 'extracted');
   assert.equal(r.lineItems.status, 'not_found');
   assert.deepEqual(r.lineItems.items, []);
+});
+
+// Notes vs. descriptions vs. table end (regressions found while testing)
+const noteHead = top([[50, 680, 'SKU'], [110, 680, 'Description'], [350, 680, 'Qty'], [410, 680, 'Unit Price'], [500, 680, 'Amount']]);
+const row = (y, sku, desc, q, p, t) => [[50, y, sku], [110, y, desc], [350, y, q], [410, y, p], [500, y, t]];
+const descs = async (lines) => (await extractPoFromPdf(makePdf([...noteHead, ...lines]))).lineItems;
+
+test('L2 note in the description column right below an item: not appended, next item kept', async () => {
+  const li = await descs([...row(660, 'A-1', 'Body Wash', '10', '100.00', '1,000.00'), [110, 648, 'Note: fragile, handle with care'], ...row(628, 'A-2', 'Scrub', '2', '50.00', '100.00'), [300, 600, 'PO TOTAL : 1,100.00']]);
+  assert.deepEqual(li.items.map((i) => i.description), ['Body Wash', 'Scrub']);
+  assert.ok(li.warnings.some((w) => /Note: fragile/.test(w)));
+});
+
+test('L2 "Total weight: 25 kg" inside the table does not end it', async () => {
+  const li = await descs([...row(660, 'A-1', 'Body Wash', '10', '100.00', '1,000.00'), [110, 645, 'Total weight: 25 kg'], ...row(628, 'A-2', 'Scrub', '2', '50.00', '100.00'), [300, 600, 'PO TOTAL : 1,100.00']]);
+  assert.deepEqual(li.items.map((i) => [i.sku, i.description]), [['A-1', 'Body Wash'], ['A-2', 'Scrub']]);
+  assert.equal(li.calculatedTotalPaise, 110000);
+  assert.ok(li.warnings.some((w) => /Total weight/.test(w)));
+});
+
+test('L2 Remarks / N.B. / * lines between items are skipped, every item kept, descriptions clean', async () => {
+  const li = await descs([
+    ...row(660, 'A-1', 'Body Wash', '10', '100.00', '1,000.00'), [50, 645, 'Remarks: urgent'], [110, 633, 'N.B. ship with A-1'],
+    ...row(615, 'A-2', 'Scrub', '2', '50.00', '100.00'), [110, 603, '* price valid till 30-11-2026'],
+    ...row(585, 'A-3', 'Serum', '1', '245.50', '245.50'), [300, 560, 'PO TOTAL : 1,345.50']]);
+  assert.deepEqual(li.items.map((i) => [i.sku, i.description]), [['A-1', 'Body Wash'], ['A-2', 'Scrub'], ['A-3', 'Serum']]);
+  assert.equal(li.warnings.filter((w) => /Ignored text/.test(w)).length, 3);
+});
+
+test('L2 a real wrapped line is still joined (wrap vs note)', async () => {
+  const li = await descs([...row(660, 'A-1', 'Body Wash with', '10', '100.00', '1,000.00'), [110, 648, 'Vitamin E 200ml'], [300, 620, 'PO TOTAL : 1,000.00']]);
+  assert.equal(li.items[0].description, 'Body Wash with Vitamin E 200ml');
+});
+
+test('L2 table ends at a real totals row (label + amount), e.g. "Sub Total" before "Grand Total"', async () => {
+  const li = await descs([...row(660, 'A-1', 'Body Wash', '10', '100.00', '1,000.00'), [300, 630, 'Sub Total : 1,000.00'], [300, 610, 'GST 5% : 50.00'], [300, 590, 'Grand Total : 1,050.00']]);
+  assert.equal(li.items.length, 1);
+  assert.equal(li.warnings.length, 0);
+});
+
+test('L2 totals label in one cell and the amount in the amount column still ends the table', async () => {
+  const li = await descs([...row(660, 'A-1', 'Body Wash', '10', '100.00', '1,000.00'), [350, 630, 'TOTAL'], [500, 630, '1,000.00'], [50, 600, 'Delivery within 7 days 123']]);
+  assert.equal(li.items.length, 1);
+  assert.equal(li.warnings.length, 0);
+});
+
+// Near-limit files: what the serverless function must handle within its limits.
+test('near-5 MB text-heavy PDF: header read, oversized table reported (not truncated), small response', async () => {
+  const { pdf, items: n } = bigTablePdf();
+  assert.ok(pdf.length > 4.5 * 1024 * 1024 && pdf.length <= 5 * 1024 * 1024);
+  const t = Date.now();
+  const r = await extractPoFromPdf(pdf);
+  assert.ok(Date.now() - t < 10000, 'parsed well within the 30 s function limit');
+  assert.equal(r.fields.poNumber.value, 'PO-BIG-1');
+  assert.equal(r.lineItems.status, 'too_many');
+  assert.equal(r.lineItems.rowCount, n);
+  assert.deepEqual(r.lineItems.items, []);
+  assert.ok(JSON.stringify({ extraction: r }).length < 100 * 1024, 'response far below Vercel 4.5 MB cap');
+});
+
+test('one full page of table rows (53) is returned complete and in order', async () => {
+  const { pdf, items: n } = bigTablePdf(1);
+  assert.ok(n <= 200);
+  const r = await extractPoFromPdf(pdf);
+  assert.equal(r.lineItems.items.length, n);
+  assert.ok(r.lineItems.items.every((it, i) => it.sku === `SK-${i + 1}`));
+});
+
+test('4.9 MB padded (image-like) PDF parses quickly', async () => {
+  const t = Date.now();
+  const r = await extractPoFromPdf(paddedPdf());
+  assert.ok(Date.now() - t < 5000);
+  assert.equal(r.lineItems.items.length, 1);
+});
+
+// ---------------- OCR fallback ----------------
+test('OCR sample 4 (scanned, garbled text layer): header, supplier, 4 rows and total read correctly', async () => {
+  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`));
+  assert.equal(r.method, 'ocr');
+  assert.equal(r.status, 'extracted');
+  assert.equal(r.textLayer.reason, 'garbled_text'); // OCR ran because the text layer failed
+  assert.ok(r.ocr.confidence >= 85, `confidence ${r.ocr.confidence}`);
+  assert.deepEqual(values(r), { poNumber: 'PO-2026-005', poDate: '2026-11-22', vendorName: 'Green Leaf Naturals', documentTotal: 19140000 });
+  assert.deepEqual(items(r), [
+    ['HY-305', 'Niacinamide Face Toner 150ml', 600, 8800, 5280000],
+    ['HY-311', 'Ceramide Moisturiser 50g', 450, 13200, 5940000],
+    ['MC-042', 'Coffee Lip Balm 4.5g', 1200, 2850, 3420000],
+    ['HY-320', 'Hyaluronic Sheet Mask 25ml', 1000, 4500, 4500000],
+  ]);
+  assert.equal(r.lineItems.calculatedTotalPaise, 19140000); // = Grand Total Rs. 1,91,400.00
+  assert.ok(r.lineItems.columns.includes('serial'));
+  assert.ok(r.warnings.some((w) => /OCR/.test(w)));
+});
+
+test('OCR is not used when the text layer works (sample 1 stays text_layer)', async () => {
+  const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_1_digital.pdf`));
+  assert.equal(r.method, 'text_layer');
+  assert.equal(r.ocr, undefined);
+});
+
+test('OCR: scan-like page with no image -> manual entry (no_image)', async () => {
+  const r = await extractPoFromPdf(makePdf([], { drawOnly: true }));
+  assert.equal(r.status, 'unreadable');
+  assert.equal(r.ocr.outcome, 'no_image');
+  assert.deepEqual(r.fields, {});
+});
+
+test('OCR: image of noise -> unreliable, manual entry, nothing filled', async () => {
+  const w = 600, h = 850;
+  const gray = new Uint8Array(w * h);
+  let seed = 7;
+  for (let i = 0; i < gray.length; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; gray[i] = seed % 256; }
+  const r = await extractPoFromPdf(makePdf([], { image: { width: w, height: h, gray } }));
+  assert.equal(r.status, 'unreadable');
+  assert.ok(['low_confidence', 'unrecognised'].includes(r.ocr.outcome), r.ocr.outcome);
+  assert.deepEqual(r.fields, {});
+  assert.deepEqual(r.lineItems.items, []);
+});
+
+test('OCR: blank white scan -> manual entry', async () => {
+  const r = await extractPoFromPdf(makePdf([], { image: { width: 400, height: 566, gray: new Uint8Array(400 * 566).fill(255) } }));
+  assert.equal(r.status, 'unreadable');
+  assert.deepEqual(r.fields, {});
+});
+
+test('OCR switched off (OCR_ENABLED=false): sample 4 falls back to manual entry cleanly', async () => {
+  process.env.OCR_ENABLED = 'false';
+  try {
+    const r = await extractPoFromPdf(readFileSync(`${SAMPLES}/sample_4_garbled.pdf`));
+    assert.equal(r.status, 'unreadable');
+    assert.equal(r.ocr.outcome, 'disabled');
+    assert.equal(r.ocr.attempted, false);
+    assert.deepEqual(r.fields, {});
+  } finally {
+    delete process.env.OCR_ENABLED;
+  }
 });

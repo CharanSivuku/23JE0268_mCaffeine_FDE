@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import ChecksPanel from '../components/ChecksPanel.jsx';
 import { formatDate, formatInr, paiseToInput } from '../lib/format.js';
-import { lineTotalPaise, toPaise } from '../lib/money.js';
+import { hasValidGrouping, lineTotalPaise, toPaise } from '../lib/money.js';
 import { navigate } from '../lib/router.js';
 import { precheckPdf, uploadForExtraction, uploadPdf } from '../lib/pdfUpload.js';
 import ExtractionNotice from '../components/ExtractionNotice.jsx';
@@ -55,6 +55,33 @@ function linesFromExtraction(items) {
     edited: false,
     issues: it.issues.map((x) => x.message),
   }));
+}
+
+/**
+ * Rows that are started but incomplete: quantity and unit price are required for
+ * every non-empty row. Nothing is filled in or dropped for the user. The server
+ * applies the same rule (poInput.service.js), so this is feedback, not the control.
+ * Returns { 'lineItems.<rowIndex>.<field>': message }.
+ */
+function validateRows(lines) {
+  const out = {};
+  lines.forEach((l, i) => {
+    if (isBlankLine(l)) return;
+    const n = i + 1;
+    const q = String(l.quantity ?? '').trim();
+    const qn = hasValidGrouping(q) ? Number(q.replace(/,/g, '')) : NaN;
+    if (!q) out[`lineItems.${i}.quantity`] = `Line ${n}: quantity is missing. Enter it, or delete the row.`;
+    else if (!Number.isFinite(qn) || qn <= 0 || Math.abs(qn * 1000 - Math.round(qn * 1000)) > 1e-6) {
+      out[`lineItems.${i}.quantity`] = `Line ${n}: quantity "${q}" is not a valid positive number.`;
+    }
+    const p = String(l.unitPrice ?? '').trim();
+    const pp = toPaise(p);
+    if (!p) out[`lineItems.${i}.unitPrice`] = `Line ${n}: unit price is missing. Enter it, or delete the row.`;
+    else if (pp === null || pp <= 0) out[`lineItems.${i}.unitPrice`] = `Line ${n}: unit price "${p}" is not a valid positive amount.`;
+    const t = String(l.lineTotal ?? '').trim();
+    if (t && toPaise(t) === null) out[`lineItems.${i}.lineTotal`] = `Line ${n}: line total "${t}" is not a valid amount.`;
+  });
+  return out;
 }
 
 /** Value used for a row in the live sum: the line total as entered, else quantity × unit price. */
@@ -122,6 +149,8 @@ export default function POFormPage({ id }) {
     return () => clearTimeout(t);
   }, [payload, loaded, id]);
 
+  const rowErrors = useMemo(() => validateRows(lines), [lines]);
+
   // field -> message, from both input parsing (400) and business checks
   const errors = useMemo(() => {
     const out = { ...fieldErrors };
@@ -137,8 +166,9 @@ export default function POFormPage({ id }) {
         delete out[k];
       }
     }
-    return out;
-  }, [checks, fieldErrors, lines]);
+    // Incomplete rows are flagged immediately, before any request is made.
+    return { ...out, ...rowErrors };
+  }, [checks, fieldErrors, lines, rowErrors]);
 
   const setH = (k) => (e) => {
     setHeader((h) => ({ ...h, [k]: e.target.value }));
@@ -190,8 +220,18 @@ export default function POFormPage({ id }) {
   const removeLine = (i) => setLines((ls) => (ls.length === 1 ? [blankLine()] : ls.filter((_, j) => j !== i)));
 
   async function save(andSubmit) {
-    setBusy(andSubmit ? 'submit' : 'save');
     setSaveError('');
+    const incomplete = Object.keys(rowErrors).length;
+    if (incomplete) {
+      // Not even a draft is saved with an incomplete row; nothing is sent.
+      setSaveError(
+        `Not saved: ${incomplete} line-item value${incomplete > 1 ? 's are' : ' is'} missing or invalid (highlighted). Fill ${
+          incomplete > 1 ? 'them' : 'it'
+        } in, or delete the row.`,
+      );
+      return;
+    }
+    setBusy(andSubmit ? 'submit' : 'save');
     let saved;
     try {
       saved = editing ? await api.updatePO(id, payload) : await api.createPO(payload);
@@ -257,7 +297,7 @@ export default function POFormPage({ id }) {
   const field = (name, label, props = {}) => (
     <div className={`field ${errors[name] ? 'has-error' : ''}`}>
       <label htmlFor={name}>
-        {label} {fromPdf.has(name) && <span className="tag pdf-tag">from PDF</span>}
+        {label} {fromPdf.has(name) && <span className="tag pdf-tag">{intake.result?.method === 'ocr' ? 'from OCR' : 'from PDF'}</span>}
       </label>
       <input id={name} value={header[name]} onChange={setH(name)} aria-invalid={!!errors[name]} {...props} />
       {errors[name] && <p className="field-error">{errors[name]}</p>}

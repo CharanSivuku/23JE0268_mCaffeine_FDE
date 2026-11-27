@@ -6,7 +6,7 @@
 //   SEED_PASSWORD_<USERNAME>    optional per-user override, e.g. SEED_PASSWORD_LEAD1
 import mongoose from 'mongoose';
 import { ROLES } from '../config/constants.js';
-import { POActionHistory, POLineItem, PurchaseOrder, User } from '../models/index.js';
+import { ExtractionCache, POActionHistory, POLineItem, PurchaseOrder, User } from '../models/index.js';
 import { hashPassword } from '../services/auth.service.js';
 import { connectToDatabase } from '../services/db.service.js';
 import bcrypt from 'bcrypt';
@@ -29,7 +29,7 @@ function passwordFor(username) {
 async function main() {
   await connectToDatabase();
 
-  for (const model of [User, PurchaseOrder, POLineItem, POActionHistory]) {
+  for (const model of [User, PurchaseOrder, POLineItem, POActionHistory, ExtractionCache]) {
     await model.syncIndexes();
   }
   console.log('Indexes synced');

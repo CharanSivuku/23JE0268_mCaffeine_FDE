@@ -22,22 +22,31 @@ export async function readPdfText(bytes) {
   } finally {
     await (typeof pdf.destroy === "function" ? pdf.destroy() : pdf.cleanup?.());
   }
-  const text = pages
-    .flatMap((pg) => pg.rows.map((r) => r.segments.map((s) => s.text).join('   ')))
-    .join('\n');
-  return { pageCount: pages.length, pages, text };
+  return { pageCount: pages.length, pages, text: pagesToText(pages) };
 }
 
+export const pagesToText = (pages) =>
+  pages.flatMap((pg) => pg.rows.map((r) => r.segments.map((s) => s.text).join('   '))).join('\n');
+
 function toRows(items) {
-  const pieces = items
-    .filter((it) => typeof it.str === 'string' && it.str.length)
-    .map((it) => ({ x: it.transform[4], y: it.transform[5], w: it.width ?? 0, str: it.str }));
+  return buildRows(
+    items
+      .filter((it) => typeof it.str === 'string' && it.str.length)
+      .map((it) => ({ x: it.transform[4], y: it.transform[5], w: it.width ?? 0, str: it.str })),
+  );
+}
+
+/**
+ * Shared by the text layer and OCR: positioned words { x, y, w, str } (PDF points,
+ * y upwards) -> rows of pieces and column segments.
+ */
+export function buildRows(pieces, { rowTolerance = ROW_TOLERANCE } = {}) {
 
   // Group by y (top to bottom), tolerating small baseline differences.
   pieces.sort((a, b) => b.y - a.y || a.x - b.x);
   const rows = [];
   for (const piece of pieces) {
-    const row = rows.find((r) => Math.abs(r.y - piece.y) <= ROW_TOLERANCE);
+    const row = rows.find((r) => Math.abs(r.y - piece.y) <= rowTolerance);
     if (row) row.items.push(piece);
     else rows.push({ y: piece.y, items: [piece] });
   }
@@ -68,7 +77,7 @@ function toRows(items) {
           .filter((it) => it.str.trim())
           .map((it) => ({ x: it.x, end: it.x + it.w, text: it.str.replace(/\s+/g, ' ').trim() })),
         segments: segments
-          .map((s) => ({ x: s.x, text: s.text.replace(/\s+/g, ' ').trim() }))
+          .map((s) => ({ x: s.x, end: s.end, text: s.text.replace(/\s+/g, ' ').trim() }))
           .filter((s) => s.text),
       };
     })
