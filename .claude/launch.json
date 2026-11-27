@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "api", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:api"], "port": 3001 },
+    { "name": "api-testdb", "runtimeExecutable": "sh", "runtimeArgs": ["-c", "MONGODB_DB_NAME=pep_brands_fde_test npm run dev:api"], "port": 3001 },
     { "name": "client", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:client"], "port": 5173 }
   ]
 }

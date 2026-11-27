@@ -12,7 +12,10 @@
     "dev:client": "npm run dev --prefix client",
     "install:all": "npm install && npm install --prefix client",
     "build": "npm run build --prefix client",
-    "seed": "node --env-file-if-exists=.env server/scripts/seed.js"
+    "seed": "node --env-file-if-exists=.env server/scripts/seed.js",
+    "test:e2e": "node --env-file-if-exists=.env tests/workflow.e2e.mjs",
+    "test:cleanup": "MONGODB_DB_NAME=pep_brands_fde_test node --env-file-if-exists=.env tests/cleanup-test-pos.mjs",
+    "test:smoke": "node tests/live-smoke.mjs"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

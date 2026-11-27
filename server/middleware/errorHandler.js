@@ -39,6 +39,6 @@ export function errorHandler(err, req, res, next) {
     });
   }
   const body = { error: err.expose || status < 500 ? err.message : 'Something went wrong on our side. Please try again.' };
-  if (err.details) body.details = err.details;
+  if (err.details) Object.assign(body, err.details);
   res.status(status).json(body);
 }
