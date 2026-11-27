@@ -121,5 +121,76 @@ r = await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-V4` });
 r = await call(c1, 'POST', `/purchase-orders/${r.data.purchaseOrder.id}/submit`);
 expect('missing date/vendor/total -> submit refused listing each', r.status === 400 && ['poDate', 'vendorName', 'documentTotal'].every((f) => r.data.checks.errors.some((e) => e.field === f)), S(r));
 
+// ---------------- Level 2: line items ----------------
+const { makePdf } = await import('./fixtures/makePdf.mjs');
+// What the form sends for extracted rows: empty string where the PDF had nothing readable.
+const rowsPayload = (items) => items.map((i) => ({
+  sku: i.sku ?? '', description: i.description ?? '',
+  quantity: i.quantity == null ? '' : String(i.quantity),
+  unitPrice: i.unitPricePaise == null ? '' : (i.unitPricePaise / 100).toFixed(2),
+  lineTotal: i.lineTotalPaise == null ? '' : (i.lineTotalPaise / 100).toFixed(2),
+}));
+
+console.log('\n== L2 sample_1_digital.pdf');
+const l1 = (await intake(c1, sample('sample_1_digital.pdf'), 'sample_1_digital.pdf')).data.extraction;
+expect('5 line items in document order', l1.lineItems.items.map((i) => i.sku).join() === 'MC-001,MC-014,HY-203,MC-027,HY-118', l1.lineItems.items.map((i) => i.sku).join());
+expect('wrapped description joined', l1.lineItems.items[3].description === 'Coffee Body Scrub with Arabica Extract and Walnut Shell 250g');
+expect('calculated total ₹2,54,200 = document total', l1.lineItems.calculatedTotalPaise === 25420000 && l1.fields.documentTotal.value === 25420000);
+let x = await call(c1, 'POST', '/purchase-orders', payload(l1, { poNumber: `${RUN}-L1`, lineItems: rowsPayload(l1.lineItems.items) }));
+let po = x.data.purchaseOrder;
+expect('saved PO: 5 lines, checks pass, totals match', x.status === 201 && po.lineItems.length === 5 && po.checks.ok && po.checks.totalsMatch === true && po.checks.calculatedTotalPaise === 25420000, S(x));
+const sk1 = (await intake(c1, sample('sample_1_digital.pdf'), 's1.pdf')).key;
+await call(c1, 'POST', `/purchase-orders/${po.id}/pdf/confirm`, { key: sk1, fileName: 's1.pdf' });
+d = (await call(c1, 'GET', `/purchase-orders/${po.id}`)).data.purchaseOrder;
+expect('stored extraction: 5 rows read, not edited', d.extraction.lineItemsRead === 5 && d.extraction.lineItemsEdited === false && d.extraction.lineItemsStatus === 'extracted', JSON.stringify(d.extraction));
+expect('submit allowed', (await call(c1, 'POST', `/purchase-orders/${po.id}/submit`)).status === 200);
+
+console.log('\n== L2 sample_2_mismatch.pdf');
+const l2 = (await intake(c1, sample('sample_2_mismatch.pdf'), 'sample_2_mismatch.pdf')).data.extraction;
+expect('3 rows, calculated ₹1,24,500 vs document ₹1,42,500', l2.lineItems.items.length === 3 && l2.lineItems.calculatedTotalPaise === 12450000 && l2.fields.documentTotal.value === 14250000);
+x = await call(c1, 'POST', '/purchase-orders', payload(l2, { poNumber: `${RUN}-L2`, lineItems: rowsPayload(l2.lineItems.items) }));
+po = x.data.purchaseOrder;
+const totErr = po.checks.errors.find((e) => e.field === 'documentTotal');
+expect('mismatch error names the ₹18,000.00 difference', /difference of ₹18,000\.00/.test(totErr?.message ?? ''), totErr?.message);
+expect('differencePaise = 1,800,000 (₹18,000)', po.checks.differencePaise === 1800000 && po.checks.totalsMatch === false);
+expect('values saved exactly as extracted (nothing adjusted)', po.documentTotalPaise === 14250000 && po.lineItems.map((i) => i.lineTotalPaise).join() === '6000000,2850000,3600000');
+x = await call(c1, 'POST', `/purchase-orders/${po.id}/submit`);
+expect('submit refused by the server (400)', x.status === 400 && x.data.checks.errors.some((e) => e.field === 'documentTotal'), S(x));
+// Client tampering: claim the totals match / send our own totals and check results.
+x = await call(c1, 'PATCH', `/purchase-orders/${po.id}`, { lineItemsTotalPaise: 14250000, calculatedTotalPaise: 14250000, checks: { ok: true }, totalsMatch: true, status: 'SUBMITTED' });
+expect('PATCH with forged totals/checks/status: ignored', x.status === 200 && x.data.purchaseOrder.lineItemsTotalPaise === 12450000 && x.data.purchaseOrder.status === 'DRAFT', S(x));
+expect('submit still refused after forged PATCH', (await call(c1, 'POST', `/purchase-orders/${po.id}/submit`)).status === 400);
+
+console.log('\n== L2 incomplete and incorrect rows');
+const hdr = [[200, 800, 'PEP BRANDS PVT. LTD.', 14], [240, 770, 'PURCHASE ORDER', 14], [50, 740, `PO Number : ${RUN}-L3`], [350, 740, 'PO Date : 15-11-2026'], [50, 725, 'Vendor : ABC Industries'],
+  [50, 680, 'SKU'], [110, 680, 'Description'], [350, 680, 'Qty'], [410, 680, 'Unit Price'], [500, 680, 'Amount']];
+const bad = makePdf([...hdr,
+  [50, 660, 'MC-001'], [110, 660, 'Body Wash 200ml'], [350, 660, '500'], [500, 660, '60,000.00'],
+  [50, 640, 'MC-014'], [110, 640, 'Face Scrub'], [350, 640, '10'], [410, 640, '95.00'], [500, 640, '9,500.00'],
+  [300, 610, 'PO TOTAL : 69,500.00']]);
+const l3 = (await intake(c1, bad, 'incomplete.pdf')).data.extraction;
+const [r1, r2] = l3.lineItems.items;
+expect('missing unit price -> null with issue, quantity and total kept', r1.unitPricePaise === null && r1.quantity === 500 && r1.lineTotalPaise === 6000000 && r1.issues.some((i) => i.field === 'unitPrice'), JSON.stringify(r1));
+expect('wrong maths (10 x 95 != 9,500) kept as printed with issue', r2.lineTotalPaise === 950000 && r2.issues.some((i) => /does not match/.test(i.message)), JSON.stringify(r2));
+expect('status partial', l3.lineItems.status === 'partial');
+x = await call(c1, 'POST', '/purchase-orders', payload(l3, { lineItems: rowsPayload(l3.lineItems.items) }));
+expect('saving with the empty unit price -> 400 pointing at line 1 unit price', x.status === 400 && x.data.fields?.['lineItems.0.unitPrice'], S(x));
+const fixedRows = rowsPayload(l3.lineItems.items);
+fixedRows[0].unitPrice = '120.00';
+x = await call(c1, 'POST', '/purchase-orders', payload(l3, { lineItems: fixedRows }));
+po = x.data.purchaseOrder;
+expect('after filling it in: saved, but line 2 maths flagged', x.status === 201 && po.checks.errors.some((e) => e.field === 'lineItems.1.lineTotal'), S(x));
+expect('submit refused while line 2 is wrong', (await call(c1, 'POST', `/purchase-orders/${po.id}/submit`)).status === 400);
+fixedRows[1].lineTotal = '950.00';
+fixedRows[0].lineTotal = '60000.00';
+x = await call(c1, 'PATCH', `/purchase-orders/${po.id}`, { documentTotal: '60950', lineItems: fixedRows });
+expect('corrected rows + total -> checks pass', x.data.purchaseOrder.checks.ok, S(x));
+expect('submit allowed after correction', (await call(c1, 'POST', `/purchase-orders/${po.id}/submit`)).status === 200);
+
+console.log('\n== ₹1 tolerance');
+const tol = async (total, label) => (await call(c1, 'POST', '/purchase-orders', { poNumber: `${RUN}-T${label}`, poDate: '15-11-2026', vendorName: 'V', documentTotal: total, lineItems: [{ sku: 'A', quantity: 3, unitPrice: '333.33', lineTotal: '999.99' }] })).data.purchaseOrder.checks;
+expect('lines ₹999.99 vs total ₹1,000.99 (diff ₹1.00) -> passes', (await tol('1000.99', 'a')).totalsMatch === true);
+expect('lines ₹999.99 vs total ₹1,001.00 (diff ₹1.01) -> mismatch', (await tol('1001.00', 'b')).totalsMatch === false);
+
 console.log(`\n${pass} passed, ${fail} failed. Test PO prefix: ${RUN}`);
 process.exitCode = fail ? 1 : 0;

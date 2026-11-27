@@ -88,6 +88,17 @@ const purchaseOrderSchema = new Schema(
             documentTotalPaise: Number,
           },
           warnings: [String],
+          lineItemsStatus: { type: String, enum: ['extracted', 'partial', 'not_found'] },
+          // Rows as read from the PDF (null = could not be read), in document order.
+          lineItems: {
+            type: [
+              new Schema(
+                { sku: String, description: String, quantity: Number, unitPricePaise: Number, lineTotalPaise: Number },
+                { _id: false },
+              ),
+            ],
+            default: undefined,
+          },
           extractedAt: { type: Date, default: Date.now },
         },
         { _id: false },

@@ -84,7 +84,7 @@ function serializeHistory(h) {
 }
 
 // What was read from the PDF, and which saved values differ from it (edited by the user).
-function serializeExtraction(po) {
+function serializeExtraction(po, lines = []) {
   const e = po.extraction;
   const current = { poNumber: po.poNumber, poDate: po.poDate, vendorName: po.vendorName, documentTotalPaise: po.documentTotalPaise };
   const read = Object.entries(e.fields?.toObject?.() ?? e.fields ?? {}).filter(([, v]) => v !== undefined && v !== null);
@@ -94,9 +94,15 @@ function serializeExtraction(po) {
     fieldsRead: read.map(([k]) => k),
     editedFields: read.filter(([k, v]) => current[k] !== v).map(([k]) => k),
     warnings: e.warnings ?? [],
+    lineItemsStatus: e.lineItemsStatus ?? null,
+    lineItemsRead: e.lineItems?.length ?? 0,
+    // True when the saved rows differ from what was read (any value, count or order).
+    lineItemsEdited: Boolean(e.lineItems?.length) && JSON.stringify(e.lineItems.map(rowKey)) !== JSON.stringify(lines.map(rowKey)),
     extractedAt: e.extractedAt,
   };
 }
+
+const rowKey = (r) => [r.sku ?? null, r.description ?? null, r.quantity ?? null, r.unitPricePaise ?? null, r.lineTotalPaise ?? null];
 
 function totalsOf(lineItems) {
   return {
@@ -176,7 +182,7 @@ async function buildDetail(user, po, { lineItems, history } = {}) {
         }
       : null,
     replacedFileCount: po.replacedFiles?.length ?? 0,
-    extraction: po.extraction?.status ? serializeExtraction(po) : null,
+    extraction: po.extraction?.status ? serializeExtraction(po, lines) : null,
     lineItems: lines.map(serializeLine),
     history: hist.map(serializeHistory),
     checks: runPoChecks(headerOf(po), lines),

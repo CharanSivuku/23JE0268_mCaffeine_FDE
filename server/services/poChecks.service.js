@@ -44,17 +44,22 @@ export function runPoChecks(header, lineItems = []) {
 
   // 4. PO maths
   let totalsMatch = null;
+  let differencePaise = null; // document total minus sum of line totals
   const lineItemsChecked = lineItems.length > 0;
   if (!lineItemsChecked) {
     warnings.push('Line items not checked: this PO has no line items.');
   } else if (Number.isSafeInteger(header.documentTotalPaise)) {
-    totalsMatch = Math.abs(calculatedTotalPaise - header.documentTotalPaise) <= TOLERANCE_PAISE;
+    differencePaise = header.documentTotalPaise - calculatedTotalPaise;
+    totalsMatch = Math.abs(differencePaise) <= TOLERANCE_PAISE;
     if (!totalsMatch) {
-      err('documentTotal', `Line items add up to ${formatInr(calculatedTotalPaise)}, but the PO total says ${formatInr(header.documentTotalPaise)}.`);
+      err(
+        'documentTotal',
+        `Line items add up to ${formatInr(calculatedTotalPaise)}, but the PO total says ${formatInr(header.documentTotalPaise)}: a difference of ${formatInr(Math.abs(differencePaise))}.`,
+      );
     }
   }
 
-  return { ok: errors.length === 0, errors, warnings, calculatedTotalPaise, totalsMatch, lineItemsChecked };
+  return { ok: errors.length === 0, errors, warnings, calculatedTotalPaise, totalsMatch, differencePaise, lineItemsChecked, tolerancePaise: TOLERANCE_PAISE };
 }
 
 // ₹1,24,500.00 (Indian digit grouping), from integer paise.

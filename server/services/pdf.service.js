@@ -164,7 +164,15 @@ function toExtractionRecord(result) {
       vendorName: f.vendorName?.value,
       documentTotalPaise: f.documentTotal?.value,
     },
-    warnings: result.warnings,
+    warnings: [...result.warnings, ...(result.lineItems?.warnings ?? [])],
+    lineItemsStatus: result.lineItems?.status ?? 'not_found',
+    lineItems: (result.lineItems?.items ?? []).map((i) => ({
+      sku: i.sku ?? undefined,
+      description: i.description ?? undefined,
+      quantity: i.quantity ?? undefined,
+      unitPricePaise: i.unitPricePaise ?? undefined,
+      lineTotalPaise: i.lineTotalPaise ?? undefined,
+    })),
     extractedAt: new Date(),
   };
 }
@@ -196,6 +204,8 @@ export async function extractIntake(user, { key } = {}) {
     status: result.status,
     reason: result.reason,
     fieldsFound: Object.keys(result.fields).length,
+    lineItems: result.lineItems.items.length,
+    lineItemsStatus: result.lineItems.status,
     durationMs: result.durationMs,
   });
   const fields = Object.fromEntries(Object.entries(result.fields).map(([k, v]) => [k, { value: v.value, raw: v.raw }]));

@@ -24,7 +24,14 @@ export default function ExtractionNotice({ result, fileName }) {
           </li>
         ))}
       </ul>
-      {result.warnings.map((w) => (
+      <p className="small">
+        {result.lineItems?.items?.length
+          ? `Line items: ${result.lineItems.items.length} row${result.lineItems.items.length > 1 ? 's' : ''} read${
+              result.lineItems.status === 'partial' ? ', some cells could not be read and are left empty (highlighted below)' : ''
+            }.`
+          : 'Line items: no table could be read. Add the rows by hand.'}
+      </p>
+      {[...result.warnings, ...(result.lineItems?.warnings ?? [])].map((w) => (
         <p key={w} className="small">
           {w}
         </p>

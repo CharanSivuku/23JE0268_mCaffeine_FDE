@@ -288,3 +288,15 @@ input[type='file'] { padding: 8px; }
 .intake input[type='file'] { margin: 4px 0 8px; }
 .intake .notice { margin: 8px 0 0; }
 .extraction-summary { margin: -4px 4px 0; }
+
+.row-warn td { background: var(--wait-bg); }
+.lines-edit td .pdf-tag { margin-left: 4px; font-size: 0.62rem; }
+.row-issues { margin: 10px 0 0; padding-left: 18px; font-size: 0.86rem; color: var(--bad-fg); }
+.totals-box { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0 0; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; }
+.totals-box.ok { border-color: var(--ok-fg); }
+.totals-box.bad { border-color: var(--bad-fg); background: var(--bad-bg); }
+.totals-box dt { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.totals-box dd { margin: 2px 0 0; font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.totals-box.bad div:nth-child(3) dd { color: var(--bad-fg); }
+.totals-note { grid-column: 1 / -1; margin: 0; font-size: 0.88rem; }
+@media (max-width: 560px) { .totals-box { grid-template-columns: 1fr; } }

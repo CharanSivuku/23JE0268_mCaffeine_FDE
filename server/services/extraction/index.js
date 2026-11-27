@@ -1,5 +1,6 @@
 import { logger } from '../../utils/logger.js';
 import { extractHeaderFields } from './fields.js';
+import { extractLineItems } from './table.js';
 import { readPdfText } from './pdfText.js';
 import { assessReadability, READABILITY_MESSAGES } from './readability.js';
 
@@ -27,6 +28,16 @@ export async function extractPoFromPdf(bytes) {
   if (!readability.readable) return unreadable(readability.reason, readability.metrics);
 
   const { fields, conflicts } = extractHeaderFields(doc.pages);
+  const table = extractLineItems(doc.pages);
+  const lineItems = {
+    // extracted: every row fully read; partial: some cells unreadable (left empty);
+    // not_found: no recognisable table, so nothing is filled.
+    status: !table.items.length ? 'not_found' : table.items.some((i) => i.issues.some((x) => x.field !== 'lineTotal' || !/does not match/.test(x.message))) ? 'partial' : 'extracted',
+    columns: table.columns,
+    items: table.items,
+    warnings: table.warnings,
+    calculatedTotalPaise: table.items.reduce((sum, i) => sum + (i.lineTotalPaise ?? 0), 0),
+  };
   const found = REQUIRED.filter((f) => fields[f]);
   const missing = REQUIRED.filter((f) => !fields[f]);
   const warnings = [
@@ -46,6 +57,7 @@ export async function extractPoFromPdf(bytes) {
       ? `Read ${found.length} of 4 fields from the PDF. Check them and fill in the rest.`
       : 'All header fields were read from the PDF. Please check them before saving.',
     fields: Object.fromEntries(found.map((f) => [f, fields[f]])),
+    lineItems,
     missing,
     warnings,
     readability: readability.metrics,
@@ -60,6 +72,7 @@ function unreadable(reason, metrics, message) {
     reason,
     message: message ?? READABILITY_MESSAGES[reason],
     fields: {},
+    lineItems: { status: 'not_found', columns: [], items: [], warnings: [], calculatedTotalPaise: 0 },
     missing: [...REQUIRED],
     warnings: [],
     readability: metrics,

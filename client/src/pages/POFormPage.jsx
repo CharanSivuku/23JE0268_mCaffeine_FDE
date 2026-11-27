@@ -35,8 +35,32 @@ const isBlankLine = (l) => !l.sku.trim() && !l.description.trim() && !l.quantity
 function toPayload(header, lines) {
   return {
     ...header,
-    lineItems: lines.filter((l) => !isBlankLine(l)).map(({ key, ...rest }) => rest),
+    // Only the editable values go to the server; UI-only flags stay here.
+    lineItems: lines
+      .filter((l) => !isBlankLine(l))
+      .map(({ sku, description, quantity, unitPrice, lineTotal }) => ({ sku, description, quantity, unitPrice, lineTotal })),
   };
+}
+
+/** Rows read from the PDF -> editable rows. Unreadable cells stay empty (never guessed). */
+function linesFromExtraction(items) {
+  return items.map((it) => ({
+    key: ++keySeq,
+    sku: it.sku ?? '',
+    description: it.description ?? '',
+    quantity: it.quantity == null ? '' : String(it.quantity),
+    unitPrice: it.unitPricePaise == null ? '' : paiseToInput(it.unitPricePaise),
+    lineTotal: it.lineTotalPaise == null ? '' : paiseToInput(it.lineTotalPaise),
+    fromPdf: true,
+    edited: false,
+    issues: it.issues.map((x) => x.message),
+  }));
+}
+
+/** Value used for a row in the live sum: the line total as entered, else quantity × unit price. */
+function rowTotalPaise(l) {
+  const typed = toPaise(l.lineTotal);
+  return typed ?? lineTotalPaise(l.quantity, toPaise(l.unitPrice));
 }
 
 export default function POFormPage({ id }) {
@@ -142,13 +166,27 @@ export default function POFormPage({ id }) {
       if (f.documentTotal) filled.documentTotal = paiseToInput(f.documentTotal.value);
       setHeader((h) => ({ ...h, ...filled }));
       setFromPdf(new Set(Object.keys(filled)));
+      if (extraction.lineItems?.items?.length) setLines(linesFromExtraction(extraction.lineItems.items));
       setIntake({ phase: 'done', key, fileName: file.name, result: extraction });
     } catch (err) {
       e.target.value = '';
       setIntake({ phase: 'error', error: err.message });
     }
   }
-  const setL = (i, k) => (e) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: e.target.value } : l)));
+  // Editing quantity or unit price recalculates that row's line total. Values read
+  // from the PDF are never changed by themselves: only when the user edits the row.
+  const setL = (i, k) => (e) =>
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const next = { ...l, [k]: e.target.value, edited: true };
+        if (k === 'quantity' || k === 'unitPrice') {
+          const computed = lineTotalPaise(next.quantity, toPaise(next.unitPrice));
+          if (computed != null) next.lineTotal = paiseToInput(computed);
+        }
+        return next;
+      }),
+    );
   const removeLine = (i) => setLines((ls) => (ls.length === 1 ? [blankLine()] : ls.filter((_, j) => j !== i)));
 
   async function save(andSubmit) {
@@ -297,8 +335,11 @@ export default function POFormPage({ id }) {
                     );
                   };
                   return (
-                    <tr key={l.key}>
-                      <td className="muted">{i + 1}</td>
+                    <tr key={l.key} className={l.issues?.length && !l.edited ? 'row-warn' : undefined}>
+                      <td className="muted">
+                        {i + 1}
+                        {l.fromPdf && !l.edited && <span className="tag pdf-tag" title="Read from the PDF">PDF</span>}
+                      </td>
                       {cell('sku', { className: 'w-sku' })}
                       {cell('description', { className: 'w-desc' })}
                       {cell('quantity', { className: 'num w-num', inputMode: 'decimal' })}
@@ -319,6 +360,13 @@ export default function POFormPage({ id }) {
               </tbody>
             </table>
           </div>
+          {lines.some((l) => l.issues?.length && !l.edited) && (
+            <ul className="row-issues">
+              {lines.flatMap((l, i) =>
+                l.issues?.length && !l.edited ? l.issues.map((msg) => <li key={`${l.key}-${msg}`}>Line {i + 1} (from PDF): {msg}</li>) : [],
+              )}
+            </ul>
+          )}
           {Object.entries(errors)
             .filter(([k]) => k.startsWith('lineItems.'))
             .map(([k, msg]) => (
@@ -330,10 +378,9 @@ export default function POFormPage({ id }) {
             <button type="button" onClick={() => setLines((ls) => [...ls, blankLine()])}>
               + Add line
             </button>
-            <span className="muted">
-              Leave a line total empty to use quantity × unit price. Sum: <strong>{formatInr(checks?.calculatedTotalPaise ?? 0)}</strong>
-            </span>
+            <span className="muted">Changing a quantity or unit price recalculates that line total.</span>
           </div>
+          <TotalsBox lines={lines} documentTotal={header.documentTotal} />
         </section>
 
         {editing && (
@@ -386,5 +433,39 @@ export default function POFormPage({ id }) {
         </div>
       </form>
     </>
+  );
+}
+
+// Live comparison of the calculated total with the PO total (₹1 tolerance).
+// The server runs the same comparison on every check and again on submit.
+function TotalsBox({ lines, documentTotal }) {
+  const rows = lines.filter((l) => !isBlankLine(l));
+  const calculated = rows.reduce((sum, l) => sum + (rowTotalPaise(l) ?? 0), 0);
+  const unknown = rows.filter((l) => rowTotalPaise(l) == null).length;
+  const doc = toPaise(documentTotal);
+  const diff = doc == null ? null : doc - calculated;
+  const mismatch = diff != null && rows.length > 0 && Math.abs(diff) > 100;
+  return (
+    <dl className={`totals-box ${mismatch ? 'bad' : diff != null && rows.length ? 'ok' : ''}`} aria-live="polite">
+      <div>
+        <dt>Calculated from {rows.length} line{rows.length === 1 ? '' : 's'}</dt>
+        <dd>{formatInr(calculated)}</dd>
+      </div>
+      <div>
+        <dt>PO total</dt>
+        <dd>{doc == null ? '—' : formatInr(doc)}</dd>
+      </div>
+      <div>
+        <dt>Difference</dt>
+        <dd>{diff == null || !rows.length ? '—' : mismatch ? formatInr(Math.abs(diff)) : 'None (within ₹1)'}</dd>
+      </div>
+      {mismatch && (
+        <p className="totals-note">
+          The line items {diff > 0 ? 'add up to less than' : 'add up to more than'} the PO total by {formatInr(Math.abs(diff))}. Submitting is blocked until
+          they match. Check the PDF: neither number has been changed automatically.
+        </p>
+      )}
+      {unknown > 0 && <p className="totals-note">{unknown} line{unknown > 1 ? 's have' : ' has'} no quantity or price yet, so the sum is incomplete.</p>}
+    </dl>
   );
 }

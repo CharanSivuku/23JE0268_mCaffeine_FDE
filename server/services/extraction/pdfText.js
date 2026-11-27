@@ -63,6 +63,10 @@ function toRows(items) {
       }
       return {
         y: row.y,
+        // Individual text pieces (whitespace dropped), for column-by-column table parsing.
+        pieces: row.items
+          .filter((it) => it.str.trim())
+          .map((it) => ({ x: it.x, end: it.x + it.w, text: it.str.replace(/\s+/g, ' ').trim() })),
         segments: segments
           .map((s) => ({ x: s.x, text: s.text.replace(/\s+/g, ' ').trim() }))
           .filter((s) => s.text),
