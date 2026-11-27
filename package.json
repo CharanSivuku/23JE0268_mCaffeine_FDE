@@ -1,0 +1,20 @@
+{
+  "name": "pep-brands-fde",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PEP Brands FDE assignment: React (Vite) frontend + Express API on Vercel, MongoDB Atlas via Mongoose.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:api": "node --env-file-if-exists=.env --watch server/local.js",
+    "dev:client": "npm run dev --prefix client",
+    "install:all": "npm install && npm install --prefix client",
+    "build": "npm run build --prefix client"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.13.1"
+  }
+}

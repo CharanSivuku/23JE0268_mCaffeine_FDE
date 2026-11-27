@@ -1,0 +1,98 @@
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --text: #1c1d1a;
+  --muted: #5d6058;
+  --border: #e2e0d8;
+  --accent: #1f4f46;
+  --ok-bg: #e3f1ea;
+  --ok-fg: #1d6b45;
+  --bad-bg: #fbe7e4;
+  --bad-fg: #a3342a;
+  --wait-bg: #efeee8;
+  --wait-fg: #5d6058;
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141513;
+    --surface: #1d1f1c;
+    --text: #ecebe6;
+    --muted: #a4a69d;
+    --border: #30322e;
+    --accent: #7cc4b2;
+    --ok-bg: #18352a;
+    --ok-fg: #8ad6ad;
+    --bad-bg: #3d1f1b;
+    --bad-fg: #f0a197;
+    --wait-bg: #272925;
+    --wait-fg: #a4a69d;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 64px 16px;
+}
+
+.eyebrow {
+  margin: 0 0 8px;
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+h1 { margin: 0; font-size: clamp(2rem, 6vw, 2.75rem); line-height: 1.1; }
+.lede { margin: 16px 0 40px; color: var(--muted); font-size: 1.05rem; max-width: 60ch; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card-head h2 { margin: 0; font-size: 1.05rem; }
+
+button {
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+button:disabled { opacity: 0.5; cursor: default; }
+
+.status-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.status-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pill { font-size: 0.82rem; font-weight: 600; padding: 2px 10px; border-radius: 999px; }
+.pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.pill.bad { background: var(--bad-bg); color: var(--bad-fg); }
+.pill.wait { background: var(--wait-bg); color: var(--wait-fg); }
+
+.meta { margin: 12px 0 0; color: var(--muted); font-size: 0.85rem; }
