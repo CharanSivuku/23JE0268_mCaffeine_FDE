@@ -22,10 +22,13 @@ const paiseField = (label, required = false) => ({
 // Where the original PDF lives in object storage (filled in when uploads are added).
 const sourceFileSchema = new Schema(
   {
-    storageKey: { type: String, required: true, trim: true },
-    originalName: { type: String, trim: true, maxlength: 255 },
+    // Server-generated key (pos/<poId>/<uuid>.pdf); the user's filename is never part of it.
+    storageKey: { type: String, required: true, trim: true, match: /^pos\/[a-f0-9]{24}\/[0-9a-f-]{36}\.pdf$/ },
+    originalName: { type: String, trim: true, maxlength: 255 }, // display only
     contentType: { type: String, enum: ['application/pdf'], default: 'application/pdf' },
     sizeBytes: { type: Number, min: 1, max: 5 * 1024 * 1024 },
+    sha256: { type: String, match: /^[a-f0-9]{64}$/ },
+    uploadedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     uploadedAt: { type: Date, default: Date.now },
   },
   { _id: false },
@@ -71,6 +74,8 @@ const purchaseOrderSchema = new Schema(
       default: EXTRACTION_METHODS.MANUAL,
     },
     sourceFile: { type: sourceFileSchema, default: undefined },
+    // Earlier PDFs replaced while DRAFT/REJECTED. Kept (not deleted) for the audit trail.
+    replacedFiles: { type: [sourceFileSchema], default: undefined },
   },
   {
     timestamps: true,

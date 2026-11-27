@@ -63,4 +63,9 @@ export const api = {
   submitPO: (id) => request('POST', `/purchase-orders/${id}/submit`).then((d) => d.purchaseOrder),
   approvePO: (id, remark) => request('POST', `/purchase-orders/${id}/approve`, { remark }).then((d) => d.purchaseOrder),
   rejectPO: (id, reason) => request('POST', `/purchase-orders/${id}/reject`, { reason }).then((d) => d.purchaseOrder),
+
+  requestPdfUpload: (id, file) =>
+    request('POST', `/purchase-orders/${id}/pdf/upload-url`, { fileName: file.name, contentType: file.type, size: file.size }),
+  confirmPdf: (id, key, fileName) => request('POST', `/purchase-orders/${id}/pdf/confirm`, { key, fileName }).then((d) => d.sourceFile),
+  getPdfUrl: (id) => request('GET', `/purchase-orders/${id}/pdf`),
 };

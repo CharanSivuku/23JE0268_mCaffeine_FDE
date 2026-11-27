@@ -152,6 +152,15 @@ async function buildDetail(user, po, { lineItems, history } = {}) {
     decidedBy: ref(po.decidedBy),
     rejectionReason: po.rejectionReason ?? null,
     extractionMethod: po.extractionMethod,
+    // Metadata only; the file itself is reached through GET /:id/pdf (signed URL).
+    sourceFile: po.sourceFile?.storageKey
+      ? {
+          fileName: po.sourceFile.originalName ?? 'document.pdf',
+          sizeBytes: po.sourceFile.sizeBytes ?? null,
+          uploadedAt: po.sourceFile.uploadedAt ?? null,
+        }
+      : null,
+    replacedFileCount: po.replacedFiles?.length ?? 0,
     lineItems: lines.map(serializeLine),
     history: hist.map(serializeHistory),
     checks: runPoChecks(headerOf(po), lines),

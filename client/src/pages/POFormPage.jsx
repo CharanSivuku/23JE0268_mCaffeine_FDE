@@ -4,6 +4,7 @@ import ChecksPanel from '../components/ChecksPanel.jsx';
 import { formatDate, formatInr, paiseToInput } from '../lib/format.js';
 import { lineTotalPaise, toPaise } from '../lib/money.js';
 import { navigate } from '../lib/router.js';
+import { precheckPdf, uploadPdf } from '../lib/pdfUpload.js';
 
 let keySeq = 0;
 const blankLine = () => ({ key: ++keySeq, sku: '', description: '', quantity: '', unitPrice: '', lineTotal: '' });
@@ -47,6 +48,9 @@ export default function POFormPage({ id }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [saveError, setSaveError] = useState('');
   const [busy, setBusy] = useState('');
+  const [pdf, setPdf] = useState(null); // File chosen in this form, uploaded on save
+  const [pdfError, setPdfError] = useState('');
+  const [currentPdf, setCurrentPdf] = useState(null); // already attached (edit)
   const checkSeq = useRef(0);
 
   useEffect(() => {
@@ -59,6 +63,7 @@ export default function POFormPage({ id }) {
           return;
         }
         const f = fromPo(po);
+        setCurrentPdf(po.sourceFile);
         setHeader(f.header);
         setLines(f.lines.length ? f.lines : [blankLine()]);
         setLoaded(true);
@@ -129,6 +134,17 @@ export default function POFormPage({ id }) {
             : err.message,
       );
       return;
+    }
+    if (pdf) {
+      setBusy('upload');
+      try {
+        await uploadPdf(saved.id, pdf);
+      } catch (err) {
+        setBusy('');
+        if (!editing) navigate(`/pos/${saved.id}/edit`);
+        setSaveError(`The PO was saved, but the PDF was not attached: ${err.message}`);
+        return;
+      }
     }
     if (andSubmit) {
       try {
@@ -263,6 +279,27 @@ export default function POFormPage({ id }) {
           </div>
         </section>
 
+        <section className="card">
+          <h2>Original PDF</h2>
+          <div className="field">
+            <label htmlFor="pdf">{currentPdf ? `Replace ${currentPdf.fileName}` : 'Attach the PO PDF'} (PDF only, max 5 MB)</label>
+            <input
+              id="pdf"
+              type="file"
+              accept="application/pdf,.pdf"
+              onChange={async (e) => {
+                const f = e.target.files?.[0] ?? null;
+                const problem = f ? await precheckPdf(f) : null;
+                setPdfError(problem ?? '');
+                setPdf(problem ? null : f);
+                if (problem) e.target.value = '';
+              }}
+            />
+            {pdfError && <p className="field-error">{pdfError}</p>}
+            {pdf && <p className="muted small">Will be uploaded when you save: {pdf.name}</p>}
+          </div>
+        </section>
+
         <ChecksPanel checks={checks} documentTotalPaise={toPaise(header.documentTotal)} />
 
         {saveError && (
@@ -276,7 +313,7 @@ export default function POFormPage({ id }) {
             Cancel
           </a>
           <button type="submit" disabled={!!busy}>
-            {busy === 'save' ? 'Saving…' : 'Save draft'}
+            {busy === 'save' ? 'Saving…' : busy === 'upload' ? 'Uploading PDF…' : 'Save draft'}
           </button>
           <button
             type="button"

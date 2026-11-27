@@ -19,6 +19,7 @@ export const PO_ACTIONS = Object.freeze({
   RESUBMIT: 'RESUBMIT',
   APPROVE: 'APPROVE',
   REJECT: 'REJECT',
+  ATTACH_PDF: 'ATTACH_PDF',
 });
 export const PO_ACTION_VALUES = Object.values(PO_ACTIONS);
 

@@ -6,8 +6,9 @@ const TEXT = {
   RESUBMIT: 'resubmitted after changes',
   APPROVE: 'approved',
   REJECT: 'rejected',
+  ATTACH_PDF: 'uploaded the PDF',
 };
-const TONE = { CREATE: 'wait', SUBMIT: 'info', RESUBMIT: 'info', APPROVE: 'ok', REJECT: 'bad' };
+const TONE = { ATTACH_PDF: 'wait', CREATE: 'wait', SUBMIT: 'info', RESUBMIT: 'info', APPROVE: 'ok', REJECT: 'bad' };
 
 /** Append-only action history, oldest first. Read-only: there is no edit or delete. */
 export default function HistoryTimeline({ history }) {
@@ -20,7 +21,7 @@ export default function HistoryTimeline({ history }) {
           <div>
             <p>
               <strong>{h.actor.username}</strong> {TEXT[h.action] ?? h.action}
-              {h.fromStatus && (
+              {h.fromStatus && h.fromStatus !== h.toStatus && (
                 <span className="muted">
                   {' '}
                   · {h.fromStatus} → {h.toStatus}

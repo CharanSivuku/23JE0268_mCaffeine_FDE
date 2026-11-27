@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import ChecksPanel from '../components/ChecksPanel.jsx';
 import HistoryTimeline from '../components/HistoryTimeline.jsx';
+import PdfPanel from '../components/PdfPanel.jsx';
 import StatusBadge from '../components/StatusBadge.jsx';
 import { formatDate, formatDateTime, formatInr, formatQty } from '../lib/format.js';
 
@@ -206,6 +207,8 @@ export default function PODetailPage({ id, user }) {
               </div>
             </dl>
           </section>
+
+          <PdfPanel po={po} onChanged={() => api.getPO(po.id).then(setPo)} />
 
           <section className="card">
             <h2>Line items ({po.lineItems.length})</h2>

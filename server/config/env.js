@@ -15,6 +15,13 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   bcryptRounds: Number(process.env.BCRYPT_ROUNDS) || 12,
   sessionCookieName: 'pep_session',
+
+  // Supabase Storage (private bucket). The service key stays on the server only.
+  supabaseUrl: (process.env.SUPABASE_URL || '').replace(/\/+$/, ''),
+  supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  storageBucket: process.env.SUPABASE_BUCKET || 'po-pdfs',
+  maxPdfBytes: 5 * 1024 * 1024,
+  signedUrlTtlSeconds: Number(process.env.PDF_SIGNED_URL_TTL) || 60,
 };
 
 // Fail closed: auth refuses to work with a missing or weak signing secret.
