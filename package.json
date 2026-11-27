@@ -11,10 +11,13 @@
     "dev:api": "node --env-file-if-exists=.env --watch server/local.js",
     "dev:client": "npm run dev --prefix client",
     "install:all": "npm install && npm install --prefix client",
-    "build": "npm run build --prefix client"
+    "build": "npm run build --prefix client",
+    "seed": "node --env-file-if-exists=.env server/scripts/seed.js"
   },
   "dependencies": {
+    "bcrypt": "^6.0.0",
     "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1"
   }
 }

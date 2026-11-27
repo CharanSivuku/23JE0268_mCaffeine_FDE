@@ -20,6 +20,8 @@ export async function connectToDatabase() {
       .connect(config.mongodbUri, {
         dbName: config.mongodbDbName,
         bufferCommands: false,
+        // Indexes are created once by `npm run seed` (syncIndexes), not on every cold start.
+        autoIndex: false,
         maxPoolSize: 5,
         serverSelectionTimeoutMS: 5000,
       })
