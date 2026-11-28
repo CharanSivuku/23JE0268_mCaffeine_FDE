@@ -1,35 +1,37 @@
 {
   "source": "Claude Code desktop session export (transcript.jsonl)",
-  "entriesInExport": 1930,
-  "entriesKept": 1488,
+  "entriesInExport": 2199,
+  "entriesKept": 1597,
   "keptTypes": [
     "user",
     "assistant",
     "system"
   ],
   "droppedTypes": {
-    "custom-title": 24,
-    "agent-name": 22,
-    "mode": 22,
-    "atis-latch": 22,
-    "tools-used": 3,
-    "derived-from": 1,
-    "file-history-snapshot": 16,
-    "queue-operation": 6,
-    "attachment": 87,
-    "data-flow-records": 35,
-    "last-prompt": 21,
+    "custom-title": 38,
+    "agent-name": 34,
+    "mode": 34,
+    "atis-latch": 34,
+    "tools-used": 4,
+    "derived-from": 2,
+    "file-history-snapshot": 19,
+    "queue-operation": 12,
+    "attachment": 94,
+    "data-flow-records": 66,
+    "last-prompt": 34,
     "api-request-shape": 2,
-    "api-request-blob": 147,
-    "api-request": 32,
-    "file-history-delta": 2
+    "api-request-blob": 166,
+    "api-request": 57,
+    "file-history-delta": 2,
+    "cost-state": 1,
+    "bridge-session": 3
   },
   "redactions": {
-    "env_secret_value": 0,
+    "env_secret_value": 7,
     "session_token": 48,
-    "personal_email": 4,
-    "ip_address": 2,
-    "os_user_name": 3640
+    "personal_email": 16,
+    "ip_address": 7,
+    "os_user_name": 3918
   },
-  "userPromptsInReadableView": 15
+  "userPromptsInReadableView": 17
 }

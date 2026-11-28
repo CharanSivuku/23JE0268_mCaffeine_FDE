@@ -1,8 +1,11 @@
 # PEP Brands — Purchase Order Approval Tool
 
-**Admission number:** 23JE0268 · **Name:** _<your full name>_
-**Repository:** `23JE0268_mCaffeine_FDE`
-**Live URL:** https://pep-brands-fde.vercel.app
+| Field | Details |
+| :--- | :--- |
+| **Admission Number** | `23JE0268` |
+| **Full Name** | Sivuku Charan |
+| **Repository** | https://github.com/CharanSivuku/23JE0268_mCaffeine_FDE |
+| **Live URL** | https://pep-brands-fde.vercel.app |
 
 A small internal tool that replaces the inbox-and-spreadsheet PO process: creators upload a PO PDF (or type it in), the tool reads and checks it, and an approver who did not create it approves or rejects it. Every rule is enforced by the server, every decision is recorded, and the original PDF is kept in private storage.
 
@@ -15,14 +18,14 @@ A small internal tool that replaces the inbox-and-spreadsheet PO process: creato
 | `approver1` | approver1@pepbrands.example | Approver | Decides POs |
 | `lead1` | lead1@pepbrands.example | Creator + Approver | Shows nobody can approve their own PO |
 
-Password for all four: **`<fill in the SEED_PASSWORD value before submitting>`**. Log in with either the username or the email.
+Password for all four: **`Pep-PRBjZ9KK`**. Log in with either the username or the email.
 
 ## What works
 
 | Part | Status |
 |---|---|
 | Core A: login, roles, approval workflow, action history | Done |
-| Core B: Vercel deployment, MongoDB Atlas, Supabase Storage, `/api/health`, friendly errors, JSON logs, secrets in env vars | Done |
+| Core B: Vercel deployment, MongoDB Atlas, Supabase Storage, `/health` (also at `/api/health`), friendly errors, JSON logs, secrets in env vars | Done |
 | Part 1 L1: header fields and checks from digital PDFs | Done, all 3 digital samples |
 | Part 1 L2: line items from digital PDFs | Done, samples 1–3 |
 | Optional OCR (`sample_4_garbled.pdf`) | Done; falls back to manual entry when unreliable |
@@ -186,7 +189,7 @@ See `.env.example`, which lists names only.
 1. Set the environment variables above in the Vercel project, for Production, and for Preview if needed.
 2. In Atlas, allow network access from `0.0.0.0/0`, because Vercel functions have no fixed IP addresses.
 3. Run `npx vercel deploy --prod`. `vercel.json` builds the client, routes `/api/*` to the function (60 s limit), and bundles the OCR engine and model files.
-4. Check `GET /api/health`. It returns 200 with `database.status: connected` and `storage.configured: true`, or 503 when the database is unreachable.
+4. Check `GET /health` (the same handler is also at `/api/health`). It returns JSON: 200 with `"status": "ok"`, `database.status: connected` and `storage.configured: true`, or 503 with `"status": "unavailable"` when the database is unreachable.
 
 ## Run locally
 
@@ -238,7 +241,7 @@ The live scripts write to the target environment. The header of each file states
 
 - **Free tiers:** Vercel Hobby, Atlas M0 and Supabase Free.
   - **Cold starts:** the first request after the function has been idle is slower (about 1–3 s observed).
-  - **Region:** functions run in Vercel's default region, `iad1` (Washington), so each database or storage round trip costs about 200 ms. A save or approve took about 1–3 s in testing.
+  - **Region:** Vercel functions are configured in `bom1` (Mumbai) next to MongoDB Atlas, keeping database round trips around 2–3 ms.
   - **Pausing:** Supabase free projects pause after about a week without activity and must be resumed from the dashboard.
   - **Bot protection:** Vercel's platform bot protection can challenge heavy scripted traffic; browsers pass the challenge automatically.
 - **OCR:** confirmed on sample 4 and on unreadable images only. Faint, tilted or phone-photo scans and handwriting may fall below the confidence gate, and then go to manual entry. OCR reads at most 2 pages, and adds about 4–7 s per new scan on Vercel. A strongly rotated scan isn't straightened.
@@ -251,7 +254,6 @@ The live scripts write to the target environment. The header of each file states
 - **Next steps:**
   - login rate limiting stored in MongoDB;
   - a scheduled job to purge abandoned `pending/` uploads;
-  - moving the Vercel functions to a region next to the Atlas and Supabase projects, to cut latency;
   - deskewing images before OCR, and more template variations in the parser tests;
   - an audit export of the action history.
 

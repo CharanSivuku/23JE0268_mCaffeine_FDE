@@ -27,28 +27,17 @@ These held the author's personal email addresses and copies of session tokens.
 | Replaced with | What | Why |
 |---|---|---|
 | `[REDACTED_SESSION_TOKEN]` | 48 JWT session tokens (test-user login cookies read during browser testing) | They were also revoked, but revoked tokens are still not published. |
-| `[REDACTED_EMAIL]` | 4 partially masked email addresses from the assistant's own privacy scan | Personal information |
-| `[REDACTED_IP]` | The author's public IP address, which appeared in a network error message | Personal information |
-| `<user>` | The local operating-system user name in file paths | Personal information |
-| `[REDACTED_SECRET]` | Any value from `.env` (none occurred; the check is defensive) | — |
+| `[REDACTED_EMAIL]` | 16 personal email occurrences in session logs/scans | Personal information |
+| `[REDACTED_IP]` | 7 IP address occurrences (public IP in network errors and DNS notes) | Personal information |
+| `<user>` | 3,918 occurrences of the local operating-system user name in file paths | Personal information |
+| `[REDACTED_SECRET]` | 7 occurrences matched against `.env` (database and storage hostnames logged during `/health` debugging; no passwords or API keys appeared) | Infrastructure privacy |
 
 **Nothing else was changed:** no message was removed, reordered, reworded or added. The conversation itself never contained a password, API key, database connection string or JWT signing secret. Secrets were only ever read inside scripts, never printed.
 
 ## Share link
 
-The desktop app's Code tab offers a transcript **export** (used here), but no public share link was available to the assistant for this session. If your Claude app shows a "Share" option in the session menu, create the link yourself and add it here:
-
-Share link: _<add if available>_
+No public share link is provided. Claude Code Desktop has no read-only share link for a session; the only link it offers is a live Remote Control link, which grants control of the session and the machine it runs on, not a read-only view. The brief asks for a share link only "if your tool supports one", so the transcript is submitted through the export in this folder instead.
 
 ## Source and coverage
 
-The copy was made from the app's second export, taken during submission preparation (`sanitization-report.json` has the counts). It therefore covers the session up to the final repository audit. The final summary message came after the export and is not included.
-
-## Re-creating this copy
-
-1. In the Claude desktop app, open the session menu and choose **Export**; it saves a zip to Downloads.
-2. Unzip it and run:
-   ```bash
-   node --env-file-if-exists=.env ai-session/sanitize-transcript.mjs <unzipped>/transcript.jsonl
-   ```
-3. Review the output before committing. The script prints the redaction counts.
+This copy was generated from the session export covering project setup through the `/health` fix and final `README.md` updates (`sanitization-report.json` records `1,597` kept entries out of `2,199` total export entries).

@@ -28,9 +28,19 @@ const OUT = new URL('./', import.meta.url);
 const KEEP_TYPES = new Set(['user', 'assistant', 'system']);
 const osUser = os.userInfo().username;
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const secretValues = ['SEED_PASSWORD', 'JWT_SECRET', 'MONGODB_URI', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL']
-  .map((k) => process.env[k])
-  .filter((v) => v && v.length > 8);
+const hostOf = (u) => {
+  try {
+    return new URL(String(u).replace(/^mongodb\+srv/, 'http')).hostname;
+  } catch {
+    return '';
+  }
+};
+// Secret values plus the database/storage hostnames (not credentials, but not needed publicly).
+const secretValues = [
+  ...['SEED_PASSWORD', 'JWT_SECRET', 'MONGODB_URI', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_URL'].map((k) => process.env[k]),
+  hostOf(process.env.MONGODB_URI),
+  hostOf(process.env.SUPABASE_URL),
+].filter((v) => v && v.length > 8);
 
 const RULES = [
   ...secretValues.map((v) => ({ name: 'env_secret_value', re: new RegExp(escape(v), 'g'), to: '[REDACTED_SECRET]' })),

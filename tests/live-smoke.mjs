@@ -22,6 +22,8 @@ if (typeof r.data === 'string' && r.data.includes('Vercel Security Checkpoint'))
   process.exit(4);
 }
 expect('health 200 + database connected', r.status === 200 && r.data.database?.status === 'connected', JSON.stringify(r.data));
+const root = await req('GET', '/health');
+expect('GET /health -> same JSON health report (not the SPA page)', root.status === 200 && root.headers.get('content-type')?.startsWith('application/json') && root.data.database?.status === 'connected', `${root.status} ${root.headers.get('content-type')}`);
 r = await req('GET', '/');
 const js = (String(r.data).match(/assets\/(index-[\w-]+\.js)/) || [])[1];
 expect('frontend served', r.status === 200 && !!js);

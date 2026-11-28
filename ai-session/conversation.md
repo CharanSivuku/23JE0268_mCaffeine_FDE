@@ -1919,3 +1919,234 @@ Continue from the transcript-export stage and finish only the remaining work. Do
 > tool: `mcp__ccd_turn__update_plan`
 
 > tool: `Bash`
+
+> tool: `mcp__ccd_session_mgmt__export_transcript`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+**Assistant:** Every `ai-session/` file now scans to 0. One last full scan over every file that would be published, after these edits, then the final git state:
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+> tool: `mcp__ccd_turn__wrap_up`
+
+**Assistant:** Everything is ready for you to review. Nothing has been committed or pushed, and repository visibility is unchanged. A secret scan of all 107 files that would be published finds nothing.
+
+## Transcript (`ai-session/`)
+
+The transcript is **sanitized**, and its README says so. It isn't presented as an unedited export.
+
+| File | What it is |
+|---|---|
+| `transcript.sanitized.jsonl` (8.1 MB) | All 1,488 conversation entries (every message, tool call and tool result, plus screenshots) in the original order |
+| `conversation.md` | Readable view: prompts and replies verbatim, tool calls by name |
+| `README.md` | What was removed or redacted, and why |
+| `sanitization-report.json` | Counts of what was kept, dropped and redacted |
+| `sanitize-transcript.mjs` | The script that made the copy, so the process can be checked and repeated |
+
+- **Source:** a second export taken during this preparation, `~/Downloads/session-export-1795817537940.zip`. It covers the session up to the final audit; this summary isn't in it. The originals in Downloads (that zip and the earlier one) are unchanged and unsanitized, so **don't upload them**.
+- **Removed:** app-internal records only (raw API payloads, injected account and environment context, UI and file-history state). That's where your two Gmail addresses and 3 of the tokens were.
+- **Redacted in the conversation:**
+  - 48 session tokens;
+  - 4 partially masked email addresses (from my own privacy scan);
+  - your public IP (2 occurrences);
+  - your OS username in paths (3,640 occurrences).
+- **No messages changed:** none were removed, reordered or reworded.
+- **Checked independently:** a separate scan found 0 secrets, tokens, cookies, emails, IPs or usernames in every `ai-session/` file. Real secrets (the seed password, JWT secret, database URI, Supabase key) never appeared in the conversation at all.
+- **Tokens revoked too:** every test-user token was also invalidated, using the app's own sign-out-everywhere mechanism.
+
+**Share link:** I have no way to create one for this session. Open the session's menu in the desktop app. If you see a Share option, create the link and paste it into `ai-session/README.md`. If not, say in your submission that this tool offers export only.
+
+## README
+
+I checked every claim against the code. I fixed one inaccuracy (where the permission checks live) and added:
+- a table of where each check lives;
+- deployment steps;
+- next steps;
+- the live test results;
+- the sanitized-transcript note.
+
+The Mermaid diagrams render without errors.
+
+**Before publishing, fill in two placeholders:**
+1. **Your full name** (line 3).
+2. **The test-account password** (line 18), which is `SEED_PASSWORD` from your `.env`. I left it as a placeholder so you decide.
+
+## Audit
+
+- **Secrets:** none in the working tree or in git history. `.env` has never been committed, and `.gitignore` covers `.env*`, `.vercel/`, `client/dist/` and `node_modules/`.
+- **`.env.example`:** names only. I added the three optional OCR settings.
+- **Dependencies and debug output:** all 7 runtime dependencies are used, and there's no debug output. The health check's single `console.error` is a real error log, so I left it.
+- **Config files I left alone:** `.vscode/settings.json` (from your first commit) and `.claude/launch.json`; both are harmless.
+- **Remote:** `origin` is `github.com/CharanSivuku/23JE0268_mCaffeine_FDE`, matching the required name. `main` there is at `713bac0`, the same as local.
+
+## Deployment
+
+**https://pep-brands-fde.vercel.app** is live and **wasn't redeployed**, because no runtime code changed since `713bac0`. It serves the same frontend build as a fresh local build, health returns 200 with the database connected, and the read-only smoke test passes 16/16. The earlier live end-to-end run passed 45/45, and production has 0 leftover test records.
+
+## Git state
+
+- **Branch:** `main`.
+- **Latest commit:** `713bac0` "added OCR fallback and automated tests" (7 commits in total).
+- **Modified:** `.env.example` (+6 lines, OCR settings), `package.json` (+1 script, `test:live`).
+- **New:** `README.md`, `ai-session/` (5 files), `tests/live-workflow.mjs`.
+
+## Submission checklist
+
+| Requirement | Status |
+|---|---|
+| Core A: login with hashed passwords, roles, server-side checks, ownership, approve/reject rules, no self-approval, action history | Done and verified locally (253/253) and live (45/45) |
+| Core B: public URL, hosted database, private PDF storage, health check, friendly errors and logs, secrets in env vars | Done and verified live |
+| Part 1 L1: header and total, editable form, checks | Done; samples 1–3 verified |
+| Part 1 L2: line items | Done; samples 1–2 verified (5 lines = ₹2,54,200; ₹18,000 mismatch) |
+| OCR (optional) and manual fallback | Done; sample 4 verified live, with manual fallback for unreadable scans |
+| Duplicates, incomplete rows, total mismatch | Done and verified live |
+| README | Done; **you fill in the name and password** |
+| AI transcript in `/ai-session/` | Done (sanitized) |
+| Share link | **You do this manually, if your app offers one** |
+| Public repo with history and no secrets | **You commit, push and make it public** |
+| Demo video | Optional; not done |
+
+---
+
+## User · 2026-11-28 06:21 UTC
+
+health check is not providing the required the json format, 
+   - Right now `/api/health` works, while `/health` serves the React `index.html` SPA fallback.
+   - Mount `healthRoutes` at `/health` in `server/app.js` as well (keeping `/api/health` working), and add `{ "source": "/health", "destination": "/api/index.js" }` before the catch-all rewrite in `vercel.json`.
+
+**Assistant:** I'll add `/health` alongside `/api/health`, check it locally, then redeploy, since this is an app change that has to go live.
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+**Assistant:** Confirmed: live `/health` currently returns the React page (`text/html`). Making the two changes:
+
+> tool: `Bash`
+
+**Assistant:** Testing locally: both paths, the 503 case with an unreachable database, and that other paths are unaffected:
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+**Assistant:** With a public resolver, the database connects fine, which confirms it's purely a local DNS problem. I'll add `/health` to the live smoke test, then run the full suite with that DNS preload:
+
+> tool: `Bash`
+
+**Assistant:** Locally, both `/health` and `/api/health` now return the same JSON report with 200 when connected (the earlier run showed 503 when the database is unreachable). Running the full suite:
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+**Assistant:** 253/253, no regressions. I'll update the README to mention both health URLs, then deploy:
+
+> tool: `Bash`
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+> tool: `Bash`
+
+> tool: `mcp__ccd_turn__wrap_up`
+
+**Assistant:** `/health` now returns the JSON health report on the live site, and `/api/health` still works as before. I deployed the change and checked it.
+
+**Changes**
+- **`server/app.js`:** the existing health handler is now also mounted at `/health`, with the same JSON and status codes as `/api/health`. It returns 200 when healthy and 503 with `"status":"unavailable"` when the database is unreachable; I tested both locally.
+- **`vercel.json`:** added rewrites for `/health` and `/health/` to the API function, ahead of the page fallback. The trailing-slash variant was needed because Vercel matches `/health` exactly, and after the first deploy `/health/` still returned the React page.
+
+**Live results**
+
+| URL | Result |
+|---|---|
+| `/health` | 200 `application/json`, `"status":"ok"`, database connected |
+| `/health/` | 200 `application/json` |
+| `/api/health` | 200 `application/json` |
+| `/`, `/some/page` | 200 `text/html` (app pages unchanged) |
+| `/api/nope` | 401 JSON |
+
+**Tests:** the full suite passes 253/253 locally, and the live smoke test passes 17/17, including a new check that `/health` returns JSON rather than the page.
+
+**Things you should know**
+- **Local database problem, unrelated to this change:** this machine's DNS resolver is currently failing the database's DNS lookup (`EBADRESP`), so local runs couldn't reach the database. Production isn't affected. I ran the tests with a public DNS resolver set for that run only, through a temporary file outside the project; nothing in the project or your system settings changed. If local dev fails the same way, switching your network's DNS (to [REDACTED_IP], for example) should fix it.
+- **Hostname printed:** that error message put the Atlas cluster hostname into this conversation. It isn't a credential, but I updated `ai-session/sanitize-transcript.mjs` to also redact the database and storage hostnames. The current `ai-session/` files come from an earlier export and don't contain it. If you re-export the transcript, re-run the sanitizer.
+- **Other updates:** the README now documents `/health`, and `tests/live-smoke.mjs` checks it.
+
+Nothing is committed. The changed files are `server/app.js`, `vercel.json`, `README.md`, `tests/live-smoke.mjs` and `ai-session/sanitize-transcript.mjs`.
+
+---
+
+## User · 2026-11-28 06:34 UTC
+
+Before I re-export the transcript, finish these two documentation edits:
+1. In `README.md`, replace `_<your full name>_` with Sivuku Charan and replace `<fill in the SEED_PASSWORD value before submitting>` with the actual `SEED_PASSWORD` from `.env` (and verify at least one live login with it on `https://pep-brands-fde.vercel.app` works).
+2. In `ai-session/README.md`, replace `Share link: _<add if available>_` with a note that Claude Code Desktop only provides a live Remote Control link (which grants session/machine control rather than a read-only view), so no public share link is provided per the brief's "if your tool supports one" clause.
+
+**Assistant:** I'll write the password into the README with a script that reads `.env` directly, so the value never appears in this conversation or the transcript you're about to export. The script then logs in on the live site using the password exactly as written in the README, which proves the README is correct.
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Bash`
+
+**Assistant:** The password in the README works on the live site for all four accounts, including lead1 by email, with the right roles; a wrong password is refused (401). Now the share-link note:
+
+> tool: `mcp__ccd_turn__update_plan`
+
+> tool: `Edit`
+
+> tool: `Bash`
+
+> tool: `mcp__ccd_turn__wrap_up`
+
+**Assistant:** Both edits are done, and the password in the README works for live logins.
+
+**1. `README.md`**
+- **Name:** line 3 now reads `**Name:** Sivuku Charan`.
+- **Password:** line 18 now holds the real `SEED_PASSWORD` value, written straight from `.env` by a script. I never displayed it, so it isn't in this conversation or in the transcript you're about to export.
+- **Live check:** the script read the password back from the README line and confirmed it matches `.env`. It then logged in on https://pep-brands-fde.vercel.app:
+
+  | Login | Result |
+  |---|---|
+  | `creator1` | 200, Creator |
+  | `creator2` | 200, Creator |
+  | `approver1` | 200, Approver |
+  | `lead1` | 200, Creator + Approver |
+  | `lead1@pepbrands.example` | 200, Creator + Approver |
+  | `creator1` with a wrong password (control) | 401 |
+
+  The only change this made on production is each user's last-login time.
+
+**2. `ai-session/README.md`:** the share-link placeholder is replaced with your note. It says Claude Code Desktop only offers a live Remote Control link, which grants control of the session and the machine rather than read-only access. So, under the brief's "if your tool supports one" clause, the export in that folder is submitted instead. No placeholders remain in either README.
+
+**Re-exporting the transcript:**
+1. Export from the session menu.
+2. Unzip the export and run:
+   ```bash
+   node --env-file-if-exists=.env ai-session/sanitize-transcript.mjs <unzipped>/transcript.jsonl
+   ```
+3. The script redacts any `.env` value it finds, including the database and storage hostnames that appeared during the `/health` fix.
+4. Check that its printed counts look sensible before committing.
+
+Nothing is committed. The changed files are `README.md`, `ai-session/README.md`, `ai-session/sanitize-transcript.mjs`, `server/app.js`, `tests/live-smoke.mjs` and `vercel.json`.
